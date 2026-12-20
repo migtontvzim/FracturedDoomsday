@@ -10395,7 +10395,7 @@ function renderShop() {
         charList.innerHTML = '';
         const rarityOrder = { common: 1, rare: 2, epic: 3, legendary: 4, mythic: 5, seasonal: 6 };
         const shopChars = Object.values(CHARACTERS)
-            .filter(c => !pd.chars[c.id] && c.id !== 'migton' && !isCharacterHiddenForUnownedView(c.id))
+            .filter(c => !pd.chars[c.id] && !isCharacterHiddenForUnownedView(c.id))
             .sort((a, b) => {
                 const rDiff = getCharacterRaritySortValue(a) - getCharacterRaritySortValue(b);
                 if (rDiff !== 0) return rDiff;
@@ -18973,23 +18973,16 @@ function castLightningStrikeAt(target, dmg, sourceX = player.x, sourceY = player
 function triggerBossSpawnSkill(e) {
     if (!e || e.spawnSkillUsed) return;
     e.spawnSkillUsed = true;
-
-    if (e.type === 'boss') {
-        for (let j = 0; j < 8; j++) {
-            let a = (Math.PI / 4) * j;
-            createProj(e.x, e.y, Math.cos(a) * 3, Math.sin(a) * 3, e.dmg, 80, false, 'enemy', {hypnotized:isCurrentlyHypnotized(e), sourceEnemy:e, sourceEnemyType:e.type, targetEnemy:isCurrentlyHypnotized(e)?getHypnosisTarget(e):null});
-        }
-        e.cd = 150;
-    } else if (e.type === 'megaboss') {
-        for (let j = 0; j < 16; j++) {
-            let a = (Math.PI / 8) * j + gameTime;
-            createProj(e.x, e.y, Math.cos(a) * 4, Math.sin(a) * 4, e.dmg, 80, false, 'enemy', {hypnotized:isCurrentlyHypnotized(e), sourceEnemy:e, sourceEnemyType:e.type, targetEnemy:isCurrentlyHypnotized(e)?getHypnosisTarget(e):null});
-        }
-        e.cd = 100;
-        e.dashCd = 6;
+    const isMega = e.type === 'megaboss';
+    const targetX = Number.isFinite(player?.x) ? player.x : e.x;
+    const targetY = Number.isFinite(player?.y) ? player.y : e.y;
+    try { window.fdBossFirePattern?.(e, isMega, targetX, targetY); } catch (_) {}
+    e.cd = isMega ? 92 : 132;
+    e.fdDashCooldown = isMega ? 2.2 : 2.5;
+    if (isMega) {
+        e.fdBombCooldown = 2.6;
         if (!window.survivalModeRun) {
-            let ang = Math.random() * Math.PI * 2;
-            enemies.push(inheritHypnosis(e, { x: e.x + Math.cos(ang)*100, y: e.y + Math.sin(ang)*100, type: 'velocista', hp: 50, maxHp: 50, speed: 2.2, baseDmg: e.dmg*0.5, dmg: e.dmg*0.5, size: 10, cd: 0, color: '#f39c12', poison: {timer:0,dmg:0}, slowTimer: 0, weakenTimer: 0, burnTimer: 0, freezeTimer: 0, soak: 0 }));
+            try { window.fdMegaBossSummon?.(e, 'velocista'); } catch (_) {}
         }
     }
 }
@@ -20312,14 +20305,21 @@ function updateEnemies(dt) {
                 nx += Math.cos(a) * currentSpeed * eSpeedMult * 60 * dt;
                 ny += Math.sin(a) * currentSpeed * eSpeedMult * 60 * dt;
             }
-        } else if(e.type === 'boss' && player.invisTimer <= 0 && !isFrozen && (!isHypnotized || !!hypTarget)) {
-            e.cd -= 60 * dt; if(e.cd <= 0) {
-                const burstTarget = isHypnotized ? getHypnosisTarget(e) : null;
-                const burstHyp = !!isHypnotized;
-                for(let j=0; j<8; j++) { let a = (Math.PI / 4) * j; createProj(e.x, e.y, Math.cos(a)*3, Math.sin(a)*3, e.dmg, 68, false, 'enemy', { hypnotized: burstHyp, sourceEnemy: e, sourceEnemyType: e.type, targetEnemy: burstTarget }); }
-                e.cd = 150;
+         } else if(e.type === 'boss' && player.invisTimer <= 0 && !isFrozen && (!isHypnotized || !!hypTarget)) {
+            const bossDt = getEnemyTemporalActionDt(e, dt);
+            e.cd = Math.max(0, (Number(e.cd) || 0) - 60 * bossDt);
+            window.fdBossTickVolley?.(e, bossDt, false);
+            if (e.cd <= 0) {
+                window.fdBossFirePattern?.(e, false, targetX, targetY);
+                e.cd = 138 + Math.random() * 26;
             }
-            let a = Math.atan2(targetY - e.y, targetX - e.x); nx += Math.cos(a) * currentSpeed * eSpeedMult * 60 * dt; ny += Math.sin(a) * currentSpeed * eSpeedMult * 60 * dt;
+            const bossMove = window.fdBossMoveStep?.(e, targetX, targetY, dt, false, currentSpeed, eSpeedMult);
+            if (bossMove) { nx += bossMove.dx; ny += bossMove.dy; }
+            else {
+                const bossAngle = Math.atan2(targetY - e.y, targetX - e.x);
+                nx += Math.cos(bossAngle) * currentSpeed * eSpeedMult * 60 * dt;
+                ny += Math.sin(bossAngle) * currentSpeed * eSpeedMult * 60 * dt;
+            }
         } else if(e.type === 'crocodile' && player.invisTimer <= 0 && !isFrozen && !isHypnotized) {
             e.crocodileDashTimer = Math.max(0, (e.crocodileDashTimer || 0) - getEnemyTemporalActionDt(e, dt));
             e.cd = Math.max(0, (e.cd || 0) - 60 * getEnemyTemporalActionDt(e, dt));
@@ -20353,18 +20353,32 @@ function updateEnemies(dt) {
                 e.cd = 90;
             }
             let a = Math.atan2(targetY - e.y, targetX - e.x); nx += Math.cos(a) * currentSpeed * eSpeedMult * 60 * dt; ny += Math.sin(a) * currentSpeed * eSpeedMult * 60 * dt;
-        } else if(e.type === 'megaboss' && player.invisTimer <= 0 && !isFrozen && (!isHypnotized || !!hypTarget)) {
-            e.cd -= 60 * dt; e.dashCd -= dt; e.orbitalCd = (e.orbitalCd || 0) - getEnemyTemporalActionDt(e, dt);
-            if(e.cd <= 0) { 
-                const burstTarget = isHypnotized ? getHypnosisTarget(e) : null;
-                const burstHyp = !!isHypnotized;
-                for(let j=0; j<16; j++) { let a = (Math.PI / 8) * j + gameTime; createProj(e.x, e.y, Math.cos(a)*4, Math.sin(a)*4, e.dmg, 68, false, 'enemy', { hypnotized: burstHyp, sourceEnemy: e, sourceEnemyType: e.type, targetEnemy: burstTarget }); } 
-                e.cd = 100; 
-                let ang = Math.random() * Math.PI * 2;
-                enemies.push(inheritHypnosis(e, { x: e.x + Math.cos(ang)*100, y: e.y + Math.sin(ang)*100, type: 'velocista', hp: 50, maxHp: 50, speed: 2.2, baseDmg: e.dmg*0.5, dmg: e.dmg*0.5, size: 10, cd: 0, color: '#f39c12', poison: {timer:0,dmg:0}, slowTimer: 0, weakenTimer: 0, burnTimer: 0, freezeTimer: 0, soak: 0 }));
+         } else if(e.type === 'megaboss' && player.invisTimer <= 0 && !isFrozen && (!isHypnotized || !!hypTarget)) {
+            const megaDt = getEnemyTemporalActionDt(e, dt);
+            e.cd = Math.max(0, (Number(e.cd) || 0) - 60 * megaDt);
+            e.orbitalCd = (e.orbitalCd || 0) - megaDt;
+            window.fdBossTickVolley?.(e, megaDt, true);
+
+            if (!Number.isFinite(e.fdBombCooldown)) e.fdBombCooldown = 2.7;
+            e.fdBombCooldown = Math.max(0, e.fdBombCooldown - megaDt);
+            if (e.fdBombCooldown <= 0) {
+                window.fdMegaBossThrowBomb?.(e, targetX, targetY);
+                e.fdBombCooldown = 4.0 + Math.random() * 1.35;
             }
-            if(e.dashCd <= 0) { let a = Math.atan2(targetY - e.y, targetX - e.x); nx += Math.cos(a)*20; ny += Math.sin(a)*20; e.dashCd = 6; }
-            else { let a = Math.atan2(targetY - e.y, targetX - e.x); nx += Math.cos(a) * currentSpeed * eSpeedMult * 60 * dt; ny += Math.sin(a) * currentSpeed * eSpeedMult * 60 * dt; }
+
+            if (e.cd <= 0) {
+                window.fdBossFirePattern?.(e, true, targetX, targetY);
+                window.fdMegaBossSummon?.(e, null);
+                e.cd = 96 + Math.random() * 18;
+            }
+
+            const megaMove = window.fdBossMoveStep?.(e, targetX, targetY, dt, true, currentSpeed, eSpeedMult);
+            if (megaMove) { nx += megaMove.dx; ny += megaMove.dy; }
+            else {
+                const megaAngle = Math.atan2(targetY - e.y, targetX - e.x);
+                nx += Math.cos(megaAngle) * currentSpeed * eSpeedMult * 60 * dt;
+                ny += Math.sin(megaAngle) * currentSpeed * eSpeedMult * 60 * dt;
+            }
         } else {
             let a = Math.atan2(targetY - e.y, targetX - e.x); nx += Math.cos(a) * currentSpeed * eSpeedMult * 60 * dt; ny += Math.sin(a) * currentSpeed * eSpeedMult * 60 * dt;
         }
@@ -21690,6 +21704,23 @@ function updateProjectiles(dt) {
             }
             if (!p.extra || typeof p.extra !== 'object') p.extra = {};
             if (!(p.hitIds instanceof Set)) p.hitIds = new Set();
+            if (p.type === 'megaboss_bomb') {
+                const bombExtra = p.extra;
+                const sourceEnemy = bombExtra.sourceEnemy || null;
+                const bombDt = sourceEnemy && typeof getEnemyTemporalActionDt === 'function'
+                    ? getEnemyTemporalActionDt(sourceEnemy, dt) : dt;
+                p.x += p.vx * 60 * bombDt;
+                p.y += p.vy * 60 * bombDt;
+                p.life -= 60 * bombDt;
+                bombExtra.detonateTimer = Math.max(0, (Number(bombExtra.detonateTimer) || 0) - bombDt);
+                let hitWall = false;
+                try { hitWall = obstacles.length > 0 && enemyProjectileHitsWall(p, wallProjectiles); } catch (_) {}
+                if (hitWall || bombExtra.detonateTimer <= 0 || p.life <= 0 || p.x < -1650 || p.x > 1650 || p.y < -1650 || p.y > 1650) {
+                    try { window.fdMegaBossExplodeBomb?.(p); } catch (err) { console.warn('Mega Boss bomb:', err); }
+                    projectiles.splice(i, 1);
+                }
+                continue;
+            }
             // Projéteis disparados por inimigos afetados por Distorção Temporal
             // ficam lentos imediatamente, mesmo se já estavam em voo.
             if (!p.isPlayer && p.extra?.sourceEnemy) {
@@ -23022,10 +23053,7 @@ function updateProjectiles(dt) {
                         e.hp -= realDmg * getEnemyDamageTakenMultiplier(e);
                         addFloatingText(e.x, e.y, Math.floor(realDmg * getEnemyDamageTakenMultiplier(e)), '#fff');
                         if(p.isPlayer) trackMissionDamage(realDmg);
-                        if (p.type === 'migton_code' && e.hp > 0 && Math.random() < 0.25) {
-                            try { window.fdMigtonApplyRandomEffect?.(e, p, realDmg); } catch (effectError) { console.warn('Migton effect:', effectError); }
-                        }
-                        if (p.type === 'exudos_tea' && e.hp > 0 && Math.random() < 0.15) {
+                        if (p.type === 'exudos_tea' && e.hp > 0 && Math.random() < 0.30) {
                             try { window.fdApplyNoia?.(e, 4.2, true); } catch (noiaError) { console.warn('Exudos noia:', noiaError); }
                         }
                         if (p.type === 'chronos_fragment' && p.extra?.chronosProc && e.hp > 0) {
@@ -27904,26 +27932,36 @@ function draw() {
         const r0 = Math.max(2, Number(p.size) || 6);
         const ang = Math.atan2(p.vy, p.vx);
         const TAU = Math.PI * 2;
-
-        if (type === 'migton_code') {
-            const r = Math.max(7, r0);
+        if (type === 'megaboss_bomb') {
+            const r = Math.max(10, r0);
+            const ex = p.extra || {};
             ctx.save();
+            if (Number.isFinite(ex.targetX) && Number.isFinite(ex.targetY)) {
+                const pulse = 0.55 + 0.18 * Math.sin((Number(ex.detonateTimer) || 0) * 18);
+                ctx.globalAlpha = pulse;
+                ctx.fillStyle = 'rgba(231,76,60,.13)';
+                ctx.strokeStyle = 'rgba(255,90,65,.82)';
+                ctx.lineWidth = 3;
+                ctx.beginPath(); ctx.arc(ex.targetX, ex.targetY, Math.max(50, Number(ex.blastRadius) || 112), 0, TAU); ctx.fill(); ctx.stroke();
+                ctx.globalAlpha = 1;
+            }
             ctx.translate(px, py);
             ctx.rotate(ang);
-            ctx.fillStyle = '#071b22';
-            ctx.strokeStyle = '#5fffc1';
-            ctx.lineWidth = 1.8;
-            ctx.fillRect(-r * 1.2, -r * .72, r * 2.4, r * 1.44);
-            ctx.strokeRect(-r * 1.2, -r * .72, r * 2.4, r * 1.44);
-            ctx.stroke();
-            ctx.fillStyle = '#a9ffdf';
-            ctx.font = `900 ${Math.max(8, r * 1.05)}px monospace`;
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.fillText('</>', 0, 0.5);
+            ctx.shadowColor = 'rgba(255,75,45,.95)'; ctx.shadowBlur = 16;
+            const bombGradient = ctx.createRadialGradient(-r*.32,-r*.35,1,0,0,r*1.15);
+            bombGradient.addColorStop(0,'#fff1bd'); bombGradient.addColorStop(.28,'#f39c12');
+            bombGradient.addColorStop(.72,'#b33a24'); bombGradient.addColorStop(1,'#38252a');
+            ctx.fillStyle = bombGradient; ctx.strokeStyle = '#ffe0a3'; ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.arc(0,0,r,0,TAU); ctx.fill(); ctx.stroke();
+            ctx.shadowBlur = 0;
+            ctx.strokeStyle = '#e2c28a'; ctx.lineWidth = 3;
+            ctx.beginPath(); ctx.moveTo(r*.45,-r*.70); ctx.lineTo(r*.86,-r*1.10); ctx.stroke();
+            ctx.fillStyle = '#ffcf45'; ctx.shadowColor = '#ff5b24'; ctx.shadowBlur = 9;
+            ctx.beginPath(); ctx.arc(r*.91,-r*1.14,3.2,0,TAU); ctx.fill();
             ctx.restore();
             return true;
         }
+
 
         if (type === 'plasma_ability') {
             const r = Math.max(18, r0);
@@ -42388,151 +42426,7 @@ window.fdUpdateChipCraftingCountdown=function(){
 
 
 
-<script id="fd-migton-and-performance-v1">
-(function FDMigtonAndPerformanceV1(){
-  'use strict';
-  if(window.__FD_MIGTON_AND_PERFORMANCE_V1)return;
-  window.__FD_MIGTON_AND_PERFORMANCE_V1=true;
-  const warn=err=>console.warn('FD Migton/performance:',err);
-  const safe=fn=>{try{return fn();}catch(err){warn(err);return null;}};
-
-  // ---------------- Migton: personagem mítico ----------------
-  CHARACTERS.migton={
-    id:'migton',name:'Migton',title:'Dev',class:'Desenvolvedor',rarity:'mythic',sortLast:true,
-    cost:569,hp:108,speed:3.35,dmg:15,fireRate:52,range:330,color:'#56edb0',weapon:'migton_code',
-    desc:'“Ele conhecia cada canto desse mundo. Afinal, foi ele quem o criou. Só não esperava acabar preso dentro dele.”\n\nO desenvolvedor responsável pela criação do jogo, Migton acabou sendo misteriosamente sugado para dentro de sua própria criação. Agora, preso no mundo que antes controlava por meio de códigos e atualizações, precisa enfrentar de perto tudo aquilo que costumava programar. Conhecendo boa parte das mecânicas, personagens e segredos do jogo, Migton possui uma vantagem sobre os outros habitantes, mas isso não significa que sua jornada será fácil. Afinal, ser o desenvolvedor não significa ter controle sobre tudo!\n\n“Pera... EU NÃO PROGRAMEI ISSO!”'
-  };
-  CHARACTER_SPRITES.migton='sprites/migton.png';
-  CHARACTER_TITLES.migton='Dev';
-  CHARACTER_SUMMARIES.migton='Migton: dispara códigos que podem aplicar QUALQUER efeito do jogo nos inimigos';
-  safe(()=>{if(typeof AUTO_EXTRA_PROJECTILE_WEAPONS!=='undefined')AUTO_EXTRA_PROJECTILE_WEAPONS.add('migton_code');});
-  safe(()=>{if(typeof preloadGameplaySprites==='function')preloadGameplaySprites();});
-
-  // Conversão exclusiva do BUG: transforma o inimigo em um tipo mais fraco.
-  const bugTargets={
-    basico:'velocista',
-    velocista:'kamikaze',
-    gigante:'basico',
-    cardboard_head:'basico',
-    motorcycle_helmet:'basico',
-    prism_head:'basico',
-    conehead:'basico',
-    tanque:'gigante',
-    colosso:'gigante',
-    elite:'atirador',
-    elite_master:'atirador',
-    atirador:'basico'
-  };
-  const bugStats={
-    basico:{hp:30,speed:1.5,dmg:5,size:12,color:'#e74c3c'},
-    velocista:{hp:15,speed:2.0,dmg:3,size:10,color:'#f39c12'},
-    gigante:{hp:120,speed:.8,dmg:15,size:22,color:'#8e44ad'},
-    atirador:{hp:20,speed:1.2,dmg:8,size:14,color:'#2980b9'},
-    kamikaze:{hp:10,speed:2.8,dmg:40,size:10,color:'#e1b12c'}
-  };
-  function fdMigtonBugEnemy(enemy){
-    if(!enemy||enemy.hp<=0)return false;
-    const oldType=String(enemy.type||'').toLowerCase();
-    if(['boss','megaboss','mega_boss'].includes(oldType)||(enemy.isBoss&&oldType!=='colosso'))return false;
-    const nextType=bugTargets[oldType];
-    const stats=nextType?bugStats[nextType]:null;
-    if(!stats)return false;
-    const entryWave=typeof getEnemyEntryWave==='function'?getEnemyEntryWave(nextType,Math.max(1,Number(wave)||1)):1;
-    const mult=typeof getEnemyDifficultyMultiplierFromEntry==='function'
-      ?getEnemyDifficultyMultiplierFromEntry(nextType,entryWave,Math.max(entryWave,Number(wave)||entryWave))
-      :(typeof getEnemyDifficultyMultiplier==='function'?getEnemyDifficultyMultiplier(wave):1);
-    const previousHp=Math.max(1,Number(enemy.hp)||1);
-    enemy.type=nextType;
-    enemy.maxHp=Math.max(1,stats.hp*mult);
-    enemy.hp=Math.max(1,Math.min(previousHp,enemy.maxHp));
-    enemy.speed=stats.speed;
-    enemy.baseDmg=stats.dmg*mult;
-    enemy.dmg=enemy.baseDmg;
-    enemy.size=stats.size;
-    enemy.color=stats.color;
-    enemy.cd=0;
-    enemy.spawnCd=0;
-    enemy.revives=0;
-    enemy.dodgeChance=0;
-    enemy.isGlobalArmored=false;
-    enemy.breakIntoBasic=false;
-    enemy.stationary=false;
-    // O Colosso também perde seu estado de chefe ao virar um Gigante comum.
-    enemy.isBoss=false;
-    enemy.isMegaBoss=false;
-    enemy.isColossal=false;
-    enemy.isObsidianMiner=false;
-    enemy.fireman=false;
-    enemy.snowWalker=false;
-    enemy.forceNormalSkin=true;
-    enemy.bugadoTimer=Math.max(Number(enemy.bugadoTimer)||0,4.5);
-    enemy.skinOverride=null;
-    enemy.enemySkin=null;
-    enemy.fracturedSkinType=null;
-    enemy.resolvedFracturedSkinType=null;
-    enemy._skinTypeForEnemy=null;
-    enemy.skySpecialType=null;
-    addFloatingText(enemy.x,enemy.y-14,'BUGADO!','#61ffc2',13);
-    createParticles(enemy.x,enemy.y,'#61ffc2');
-    return true;
-  }
-
-  function fdMigtonApplyRandomEffect(enemy,projectile,baseDamage){
-    if(!enemy||enemy.hp<=0)return false;
-    const damage=Math.max(1,Number(baseDamage)||Number(projectile?.dmg)||1);
-    const color='#6dffc4';
-    const effects=[
-      {name:'NOIADO!',color:'#c39af6',run:()=>{window.fdApplyNoia?.(enemy,4.5,false);}},
-      {name:'PERFUROU!',color:'#dfe6e9',run:()=>{projectile.pierce=Math.max(1,Number(projectile.pierce)||0)+1;}},
-      {name:'RICOCHETE!',color:'#f1c40f',run:()=>{projectile.bounces=Math.max(1,Number(projectile.bounces)||0);}},
-      {name:'QUEIMANDO!',color:'#ff884d',run:()=>{enemy.burnTimer=Math.max(Number(enemy.burnTimer)||0,3.5);enemy.burnDmg=Math.max(Number(enemy.burnDmg)||0,damage*.38);}},
-      {name:'ENVENENADO!',color:'#2ecc71',run:()=>{enemy.poison=enemy.poison||{timer:0,dmg:0,tickCd:0};enemy.poison.timer=Math.max(Number(enemy.poison.timer)||0,4.5);enemy.poison.dmg=Math.max(Number(enemy.poison.dmg)||0,damage*.24);enemy.poison.tickCd=0;}},
-      {name:'CHOQUE!',color:'#74b9ff',run:()=>{applyEelShock(enemy,false,Math.max(1,damage*.28),enemy.x,enemy.y,true);}},
-      {name:'ENCHARCADO!',color:'#48d8ed',run:()=>{enemy.soak=Math.min(10,Math.max(0,Number(enemy.soak)||0)+3);}},
-      {name:'ATORDOADO!',color:'#a5b1c2',run:()=>{enemy.stunTimer=Math.max(Number(enemy.stunTimer)||0,1.4);}},
-      {name:'CONGELADO!',color:'#9ad6ff',run:()=>{enemy.freezeTimer=Math.max(Number(enemy.freezeTimer)||0,2.0);enemy.slowTimer=Math.max(Number(enemy.slowTimer)||0,2.0);}},
-      {name:'LENTO!',color:'#3498db',run:()=>{enemy.slowTimer=Math.max(Number(enemy.slowTimer)||0,4.0);}},
-      {name:'TEMPO DILATADO!',color:'#b47cff',run:()=>{enemy.timeDistortionTimer=Math.max(Number(enemy.timeDistortionTimer)||0,3.5);}},
-      {name:'ENFRAQUECIDO!',color:'#bdc3c7',run:()=>{enemy.weakenTimer=Math.max(Number(enemy.weakenTimer)||0,4.0);}},
-      {name:'AMALDIÇOADO!',color:'#ff69b4',run:()=>{enemy.curseTimer=Math.max(Number(enemy.curseTimer)||0,5.0);}},
-      {name:'ELETRIFICADO!',color:'#f1c40f',run:()=>{applyZoeElectrified(enemy,3.5,Math.max(1,damage*.22));}},
-      {name:'POÇA CORROMPIDA!',color:'#53ffbd',run:()=>{puddles.push({x:enemy.x,y:enemy.y,r:46,dmg:Math.max(1,damage*.30),life:3.6,tick:0,type:'magma_crack'});}},
-      {name:'EXPLOSÃO!',color:'#ffae55',run:()=>{createExplosion(enemy.x,enemy.y,62,Math.max(1,damage*.72),'#62ffc5');}},
-      {name:'EMPURRADO!',color:'#dfe6e9',run:()=>{const a=Math.atan2(enemy.y-projectile.y,enemy.x-projectile.x);const power=(enemy.type==='gigante'||enemy.type==='tanque'||enemy.type==='colosso')?15:30;enemy.x=Math.max(-1480,Math.min(1480,enemy.x+Math.cos(a)*power));enemy.y=Math.max(-1480,Math.min(1480,enemy.y+Math.sin(a)*power));}}
-    ];
-
-    const type=String(enemy.type||'').toLowerCase();
-    const boss=['boss','megaboss','mega_boss'].includes(type)||(enemy.isBoss&&type!=='colosso');
-    if(!boss&&typeof isHypnotizableEnemy==='function'&&isHypnotizableEnemy(enemy)&&!isCurrentlyHypnotized(enemy)){
-      effects.push({name:'HIPNOTIZADO!',color:'#c39af6',run:()=>{
-        enemy.hypnotizedTimer=10;enemy.hypnotizedTick=0;
-        enemy.hypnotizedSnapshot={baseDmg:enemy.baseDmg,dmg:enemy.dmg,speed:enemy.speed,maxHp:enemy.maxHp,size:enemy.size,color:enemy.color};
-      }});
-    }
-    if(typeof SUGARABLE_ENEMY_TYPES!=='undefined'&&SUGARABLE_ENEMY_TYPES.has(type)&&typeof isSugarImmuneEnemy==='function'&&!isSugarImmuneEnemy(enemy)){
-      effects.push({name:'AÇUCARADO!',color:'#ff9ed8',run:()=>{if(!applySugarEffect(enemy,6)){enemy.slowTimer=Math.max(Number(enemy.slowTimer)||0,4);}}});
-    }
-    if(bugTargets[type]&&!boss){
-      effects.push({name:'BUGADO!',color:'#61ffc2',run:()=>{if(!fdMigtonBugEnemy(enemy)){enemy.timeDistortionTimer=Math.max(Number(enemy.timeDistortionTimer)||0,3.5);}}});
-    }
-
-    if(!effects.length)return false;
-    const selected=effects[Math.floor(Math.random()*effects.length)];
-    selected.run();
-    if(selected.name!=='HIPNOTIZADO!'&&selected.name!=='AÇUCARADO!'&&selected.name!=='BUGADO!'&&selected.name!=='RICOCHETE!'&&selected.name!=='PERFUROU!'){
-      addFloatingText(enemy.x,enemy.y-16,selected.name,selected.color||color,11);
-    }
-    createParticles(enemy.x,enemy.y,selected.color||color);
-    return true;
-  }
-  window.fdMigtonApplyRandomEffect=fdMigtonApplyRandomEffect;
-
-  // Atualiza o catálogo/loja/perfil sem recriar estado de partida.
-  safe(()=>{if(typeof renderChars==='function')renderChars();});
-  safe(()=>{if(typeof renderShop==='function')renderShop();});
-  safe(()=>{if(typeof updateUI==='function')updateUI();});
-})();
-</script>
+<!-- Migton character and its exclusive mechanics removed. -->
 
 
 
@@ -42551,7 +42445,7 @@ window.fdUpdateChipCraftingCountdown=function(){
   };
   CHARACTER_SPRITES.exudos = 'sprites/exudos.png';
   CHARACTER_TITLES.exudos = 'Chá de Ervas';
-  CHARACTER_SUMMARIES.exudos = 'Exudos: dispara xícaras de chá com 15% de chance de NOIAR';
+  CHARACTER_SUMMARIES.exudos = 'Exudos: dispara xícaras de chá com 30% de chance de NOIAR';
   safe(()=>{ if (typeof AUTO_EXTRA_PROJECTILE_WEAPONS !== 'undefined') AUTO_EXTRA_PROJECTILE_WEAPONS.add('exudos_tea'); });
 
   // Status NOIADO: target indeciso, deslocamento em rajadas e pausas aleatórias.
@@ -42580,39 +42474,242 @@ window.fdUpdateChipCraftingCountdown=function(){
     try { createProj = noiaShotGate; } catch (_) {}
   }
 
-  // Promoção única no painel Promoções da loja normal: 569 -> 29 gemas (94,9% de desconto).
-  const originalRenderShop = window.renderShop || (typeof renderShop === 'function' ? renderShop : null);
-  if (typeof originalRenderShop === 'function' && !originalRenderShop.__fdExudosMigtonOffer) {
-    const renderShopWithMigtonOffer = function(){
-      const result = originalRenderShop.apply(this, arguments);
-      const promoList = document.getElementById('shop-char-promos');
-      if (promoList) {
-        promoList.querySelectorAll('[data-fd-migton-promo]').forEach(el => el.remove());
-        if (!pd.chars?.migton) {
-          const sprite = getCharacterSpriteMarkup('migton', 'promo');
-          const art = sprite || '<div class="promo-sprite" aria-hidden="true"></div>';
-          promoList.insertAdjacentHTML('beforeend', `
-            <div class="card-item rarity-mythic promo-offer-card fd-migton-promo" data-fd-migton-promo="1">
-              <div class="shop-discount" style="top:5px;right:5px;transform:none;">-94,9%</div>
-              ${art}
-              <div class="promo-offer-title">Migton — Oferta especial</div>
-              <div class="promo-offer-sub">Desconto especial da loja</div>
-              <div class="promo-offer-price"><span class="promo-offer-old">569 gemas</span><span class="promo-offer-new">29 gemas</span></div>
-              <button class="btn-action promo-offer-btn" type="button" onclick="event.stopPropagation(); buyPromoCharacterOffer('migton', 29, 1)">Comprar personagem</button>
-            </div>
-          `);
-        }
-      }
-      return result;
-    };
-    renderShopWithMigtonOffer.__fdExudosMigtonOffer = true;
-    window.renderShop = renderShopWithMigtonOffer;
-    try { renderShop = renderShopWithMigtonOffer; } catch (_) {}
-  }
+  // Oferta especial removida junto com o personagem Migton.
 
   safe(()=>{ if (typeof preloadGameplaySprites === 'function') preloadGameplaySprites(); });
   safe(()=>{ if (typeof renderChars === 'function') renderChars(); });
   safe(()=>{ if (typeof renderShop === 'function') renderShop(); });
+})();
+</script>
+
+<script id="fd-boss-overhaul-v1">
+(function FDBossOverhaulV1(){
+  'use strict';
+  if (window.__FD_BOSS_OVERHAUL_V1) return;
+  window.__FD_BOSS_OVERHAUL_V1 = true;
+
+  const safeNumber = (v, fallback=0) => Number.isFinite(Number(v)) ? Number(v) : fallback;
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const targetAngle = (e, x, y) => Math.atan2(safeNumber(y, e.y) - e.y, safeNumber(x, e.x) - e.x);
+  const hypnosisInfo = e => {
+    const hypnotized = typeof isCurrentlyHypnotized === 'function' && isCurrentlyHypnotized(e);
+    return { hypnotized, target: hypnotized && typeof getHypnosisTarget === 'function' ? getHypnosisTarget(e) : null };
+  };
+
+  function emitCone(e, angle, count, spread, mega, targetEnemy, hypnotized){
+    const speed = mega ? 4.05 : 3.35;
+    const size = mega ? 8 : 7;
+    const damage = Math.max(1, safeNumber(e.dmg, mega ? 30 : 20));
+    for (let i=0; i<count; i++) {
+      const offset = count === 1 ? 0 : (i/(count-1)-0.5) * spread;
+      const a = angle + offset;
+      const x = e.x + Math.cos(a) * Math.max(8, (safeNumber(e.size, 20) * .48));
+      const y = e.y + Math.sin(a) * Math.max(8, (safeNumber(e.size, 20) * .48));
+      createProj(x, y, Math.cos(a)*speed, Math.sin(a)*speed, damage, 88, false, 'enemy', {
+        size, sourceEnemy:e, sourceEnemyType:e.type, hypnotized, targetEnemy
+      });
+    }
+  }
+
+  function emitVolleyWave(e, queue){
+    emitCone(e, queue.angle, queue.count, queue.spread, queue.mega, queue.targetEnemy, queue.hypnotized);
+  }
+
+  window.fdBossFirePattern = function(e, mega, targetX, targetY){
+    if (!e || e.hp <= 0) return null;
+    const angle = targetAngle(e, targetX, targetY);
+    const {hypnotized, target} = hypnosisInfo(e);
+    const patterns = ['cone3','cone5','straight','coneBurst','radial'];
+    const pattern = patterns[Math.floor(Math.random() * patterns.length)];
+    const damage = Math.max(1, safeNumber(e.dmg, mega ? 30 : 20));
+    const speed = mega ? 4.0 : 3.25;
+    const size = mega ? 8 : 7;
+    e.fdLastBossAttackPattern = pattern;
+    e.fdConeBurstQueue = null;
+
+    if (pattern === 'cone3') {
+      emitCone(e, angle, 3, mega ? .72 : .62, !!mega, target, hypnotized);
+    } else if (pattern === 'cone5') {
+      emitCone(e, angle, 5, mega ? 1.02 : .88, !!mega, target, hypnotized);
+    } else if (pattern === 'straight') {
+      const count = mega ? 7 : 5;
+      const spacing = mega ? 13 : 11;
+      const px = -Math.sin(angle), py = Math.cos(angle);
+      for (let i=0; i<count; i++) {
+        const offset = (i - (count-1)/2) * spacing;
+        createProj(e.x + px*offset, e.y + py*offset, Math.cos(angle)*speed, Math.sin(angle)*speed,
+          damage, 88, false, 'enemy', {size, sourceEnemy:e, sourceEnemyType:e.type, hypnotized, targetEnemy:target});
+      }
+    } else if (pattern === 'coneBurst') {
+      const queue = { angle, count:mega ? 5 : 3, spread:mega ? .82 : .68, mega:!!mega, targetEnemy:target, hypnotized, wave:0, timer:0.16 };
+      e.fdConeBurstQueue = queue;
+      emitVolleyWave(e, queue);
+      queue.wave = 1;
+    } else {
+      const count = mega ? 12 : 6;
+      for (let i=0; i<count; i++) {
+        const a = (Math.PI * 2 / count) * i + (mega ? (safeNumber(window.gameTime, 0) * .22) : 0);
+        createProj(e.x, e.y, Math.cos(a)*speed, Math.sin(a)*speed, damage, 88, false, 'enemy', {
+          size, sourceEnemy:e, sourceEnemyType:e.type, hypnotized, targetEnemy:target
+        });
+      }
+    }
+    return pattern;
+  };
+
+  window.fdBossTickVolley = function(e, dt){
+    const queue = e?.fdConeBurstQueue;
+    if (!queue) return;
+    queue.timer -= Math.max(0, safeNumber(dt, 0));
+    if (queue.timer > 0) return;
+    if (queue.wave >= 3) { e.fdConeBurstQueue = null; return; }
+    emitVolleyWave(e, queue);
+    queue.wave += 1;
+    queue.timer = .16;
+    if (queue.wave >= 3) e.fdConeBurstQueue = null;
+  };
+
+  window.fdBossMoveStep = function(e, targetX, targetY, dt, mega, currentSpeed, speedMult){
+    if (!e) return null;
+    const frameDt = Math.max(0, safeNumber(dt, 0));
+    const actionDt = typeof getEnemyTemporalActionDt === 'function' ? getEnemyTemporalActionDt(e, frameDt) : frameDt;
+    const angle = targetAngle(e, targetX, targetY);
+    const dx = safeNumber(targetX, e.x) - e.x, dy = safeNumber(targetY, e.y) - e.y;
+    const targetDistance = Math.hypot(dx, dy);
+    if (!Number.isFinite(e.fdDashCooldown)) e.fdDashCooldown = mega ? 2.3 : 2.6;
+    e.fdDashCooldown = Math.max(0, e.fdDashCooldown - actionDt);
+    if (safeNumber(e.fdDashTimer, 0) > 0) {
+      const activeDt = Math.min(actionDt, e.fdDashTimer);
+      e.fdDashTimer = Math.max(0, e.fdDashTimer - actionDt);
+      const dashSpeed = mega ? 13.5 : 10.5;
+      e.dashCd = e.fdDashCooldown;
+      return {dx:safeNumber(e.fdDashVX, Math.cos(angle))*dashSpeed*60*activeDt,
+              dy:safeNumber(e.fdDashVY, Math.sin(angle))*dashSpeed*60*activeDt};
+    }
+    if (e.fdDashCooldown <= 0 && targetDistance > (mega ? 88 : 78)) {
+      e.fdDashVX = Math.cos(angle); e.fdDashVY = Math.sin(angle);
+      e.fdDashTimer = mega ? .27 : .22;
+      e.fdDashCooldown = mega ? 4.0 + Math.random()*.7 : 4.7 + Math.random()*.8;
+      e.dashCd = e.fdDashCooldown;
+      try { createParticles(e.x, e.y, mega ? '#f39c12' : '#e74c3c'); } catch (_) {}
+      const activeDt = Math.min(actionDt, e.fdDashTimer);
+      e.fdDashTimer = Math.max(0, e.fdDashTimer - actionDt);
+      const dashSpeed = mega ? 13.5 : 10.5;
+      return {dx:Math.cos(angle)*dashSpeed*60*activeDt, dy:Math.sin(angle)*dashSpeed*60*activeDt};
+    }
+    return {dx:Math.cos(angle)*safeNumber(currentSpeed, mega?1.2:.8)*safeNumber(speedMult,1)*60*actionDt,
+            dy:Math.sin(angle)*safeNumber(currentSpeed, mega?1.2:.8)*safeNumber(speedMult,1)*60*actionDt};
+  };
+
+  window.fdMegaBossSummon = function(e, forcedType=null){
+    if (!e || e.hp <= 0 || window.survivalModeRun) return null;
+    const choices = ['velocista','velocista','velocista','velocista','basico','cardboard_head','motorcycle_helmet','prism_head'];
+    const type = forcedType || choices[Math.floor(Math.random()*choices.length)];
+    const angle = Math.random()*Math.PI*2;
+    const radius = 76 + Math.random()*42;
+    const point = {x:clamp(e.x+Math.cos(angle)*radius,-1450,1450), y:clamp(e.y+Math.sin(angle)*radius,-1450,1450)};
+    const spawn = window.spawnEnemy || (typeof spawnEnemy === 'function' ? spawnEnemy : null);
+    if (typeof spawn !== 'function') return null;
+    const child = spawn(type, point);
+    if (child && typeof inheritHypnosis === 'function') inheritHypnosis(e, child);
+    return child || null;
+  };
+
+  window.fdMegaBossThrowBomb = function(e, targetX, targetY){
+    if (!e || e.hp <= 0) return false;
+    const angle = targetAngle(e, targetX, targetY);
+    const tx = safeNumber(targetX, e.x + Math.cos(angle)*180);
+    const ty = safeNumber(targetY, e.y + Math.sin(angle)*180);
+    const {hypnotized, target} = hypnosisInfo(e);
+    const speed = 3.55;
+    createProj(e.x, e.y, Math.cos(angle)*speed, Math.sin(angle)*speed,
+      Math.max(1, safeNumber(e.dmg,30)*1.25), 150, false, 'megaboss_bomb', {
+        size:15, sourceEnemy:e, sourceEnemyType:e.type, targetEnemy:target, hypnotized,
+        targetX:tx, targetY:ty, detonateTimer:1.62, blastRadius:112, blastDamage:Math.max(1,safeNumber(e.dmg,30)*1.25)
+      });
+    return true;
+  };
+
+  window.fdMegaBossExplodeBomb = function(projectile){
+    if (!projectile || projectile.extra?.fdDetonated) return false;
+    const ex = projectile.extra || {};
+    ex.fdDetonated = true;
+    const x = safeNumber(projectile.x,0), y = safeNumber(projectile.y,0);
+    const radius = clamp(safeNumber(ex.blastRadius,112),60,180);
+    const baseDamage = Math.max(1,safeNumber(ex.blastDamage,projectile.dmg||30));
+    const hypnotized = !!ex.hypnotized;
+    try { createExplosion(x,y,radius,0,'#ff7043'); } catch (_) {}
+    try { createParticles(x,y,'#ff9f43'); } catch (_) {}
+
+    if (hypnotized) {
+      for (const enemy of (Array.isArray(enemies) ? enemies : [])) {
+        if (!enemy || enemy.hp <= 0 || enemy === ex.sourceEnemy || (typeof isCurrentlyHypnotized === 'function' && isCurrentlyHypnotized(enemy))) continue;
+        const d = Math.hypot(enemy.x-x,enemy.y-y);
+        const reach = radius + Math.max(0,safeNumber(enemy.size,0));
+        if (d > reach) continue;
+        const falloff = Math.max(.35,1-(d/radius)*.48);
+        let dealt = baseDamage * falloff;
+        if (typeof getEnemyDamageTakenMultiplier === 'function') dealt *= getEnemyDamageTakenMultiplier(enemy);
+        enemy.hp -= dealt;
+        try { addFloatingText(enemy.x,enemy.y,Math.floor(dealt),'#ffae55'); } catch (_) {}
+        try { trackMissionDamage(dealt); } catch (_) {}
+      }
+    } else if (player && player.hp > 0 && safeNumber(player.shieldTimer,0) <= 0) {
+      const d = Math.hypot(player.x-x,player.y-y);
+      if (d <= radius + safeNumber(player.r,0)) {
+        const dodgeChance = clamp(safeNumber(player.stats?.dodgeChance,0),0,1);
+        if (dodgeChance > 0 && Math.random() < dodgeChance) {
+          try { addFloatingText(player.x,player.y,'Esquiva!','#3498db',12); } catch (_) {}
+        } else {
+          const defMult = Math.max(.1,safeNumber(player.stats?.defMult,1)-safeNumber(player.stats?.dynamicDef,0));
+          const falloff = Math.max(.35,1-(d/radius)*.48);
+          const dealt = baseDamage * falloff * defMult;
+          dealPlayerDamage(dealt);
+          try { addFloatingText(player.x,player.y,`-${Math.floor(dealt)}`,'#e74c3c',12); } catch (_) {}
+          if (player.hp <= 0) { try { triggerRevivePrompt(); } catch (_) {} }
+        }
+      }
+    }
+    return true;
+  };
+
+  // Remove registros antigos de uma versão salva e todas as referências ao personagem.
+  let changed = false;
+  for (const key of ['migton']) {
+    if (CHARACTERS && Object.prototype.hasOwnProperty.call(CHARACTERS,key)) { delete CHARACTERS[key]; changed=true; }
+    if (CHARACTER_SPRITES && Object.prototype.hasOwnProperty.call(CHARACTER_SPRITES,key)) delete CHARACTER_SPRITES[key];
+    if (CHARACTER_TITLES && Object.prototype.hasOwnProperty.call(CHARACTER_TITLES,key)) delete CHARACTER_TITLES[key];
+    if (CHARACTER_SUMMARIES && Object.prototype.hasOwnProperty.call(CHARACTER_SUMMARIES,key)) delete CHARACTER_SUMMARIES[key];
+    if (pd?.chars && Object.prototype.hasOwnProperty.call(pd.chars,key)) { delete pd.chars[key]; changed=true; }
+  }
+  if (typeof AUTO_EXTRA_PROJECTILE_WEAPONS !== 'undefined') AUTO_EXTRA_PROJECTILE_WEAPONS.delete('migton_code');
+  if (pd?.selectedChar === 'migton') { pd.selectedChar = 'strike'; changed=true; }
+  if (pd?.run?.charId === 'migton') { pd.run.charId = 'strike'; changed=true; }
+  if (pd?.run?.selectedChar === 'migton') { pd.run.selectedChar = 'strike'; changed=true; }
+  if (changed && typeof save === 'function') { try { save(); } catch (_) {} }
+
+  // Quatro tipos não possuem variantes: manter somente o sprite original.
+  const canonicalOnly = new Set(['megaboss','mega_boss','colosso','colossum','elite_master','master_elite_shooter','lider_elite','elite_leader']);
+  const priorVariants = window.fdFinalSandboxEnemyVariants || window.sandboxEnemyVariants || (typeof sandboxEnemyVariants === 'function' ? sandboxEnemyVariants : null);
+  const canonicalOnlyVariants = function(type){
+    const t = String(type||'').toLowerCase();
+    const raw = typeof priorVariants === 'function' ? priorVariants.apply(this,arguments) : [];
+    if (!canonicalOnly.has(t)) return Array.isArray(raw) ? raw : [];
+    let canonical = '';
+    try { canonical = sandboxCanonicalEnemySpriteKey(t); } catch (_) { canonical = ''; }
+    if (!canonical) canonical = ({megaboss:'mega_boss',mega_boss:'mega_boss',colosso:'colossum',colossum:'colossum',elite_master:'master_elite_shooter',master_elite_shooter:'master_elite_shooter',lider_elite:'elite_leader',elite_leader:'elite_leader'})[t] || t;
+    if (typeof getEnemySpritePath === 'function' && getEnemySpritePath(canonical)) return [{skin:canonical,mapId:null}];
+    const list = Array.isArray(raw) ? raw : [];
+    const normal = list.find(v => v && v.mapId == null);
+    return normal ? [normal] : list.slice(0,1);
+  };
+  window.fdFinalSandboxEnemyVariants = canonicalOnlyVariants;
+  window.sandboxEnemyVariants = canonicalOnlyVariants;
+  try { sandboxEnemyVariants = canonicalOnlyVariants; } catch (_) {}
+
+  try { if (typeof renderChars === 'function') renderChars(); } catch (_) {}
+  try { if (typeof renderShop === 'function') renderShop(); } catch (_) {}
+  try { if (typeof updateUI === 'function') updateUI(); } catch (_) {}
 })();
 </script>
 
