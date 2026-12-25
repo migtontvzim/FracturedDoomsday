@@ -2356,8 +2356,9 @@ body.fd-entry-cinematic #game-hud{display:block!important;visibility:visible!imp
         <div class="resource"><img class="resource-icon" src="elements/scrap.png" alt=""> <span id="shop-scrap">0</span></div>
     </div>
     <h2>Loja</h2>
-    <div id="daily-reward-container" style="text-align:center; margin-bottom: 12px;">
+    <div id="daily-reward-container" style="text-align:center; margin-bottom: 12px; display:flex;justify-content:center;align-items:center;gap:8px;flex-wrap:wrap;">
         <button type="button" class="btn-action daily-reward-glass" onclick="claimDailyReward()"><img src="elements/gift.png" alt="" class="daily-reward-icon"><span class="daily-reward-label">Resgatar Diária</span><strong class="daily-reward-count">0/1</strong></button>
+        <button type="button" class="btn-menu daily-reward-status" onclick="showDailyRewardStatus()"><img src="elements/status.png" alt="" style="width:22px;height:22px;object-fit:contain"> Ver Status</button>
     </div>
 
     <div class="shop-tabs">
@@ -5620,7 +5621,7 @@ function ensureCharacterProgress(charId) {
     const char = pd.chars[charId];
     if (!char.chips || !Array.isArray(char.chips)) char.chips = Array(Math.max(2, Number(char.slots) || 2)).fill(null);
     if (typeof char.slots !== 'number' || !isFinite(char.slots) || char.slots < 2) char.slots = 2;
-    char.slots = Math.min(5, Math.max(2, Math.floor(char.slots)));
+    char.slots = Math.min(3, Math.max(2, Math.floor(char.slots)));
     if (char.chips.length < char.slots) char.chips = char.chips.concat(Array(char.slots - char.chips.length).fill(null));
     if (char.chips.length > char.slots) char.chips = char.chips.slice(0, char.slots);
     if (!char.medals || typeof char.medals !== 'object') char.medals = { total: 0, run: 0 };
@@ -8329,23 +8330,64 @@ function renderSeasonalMissionDetails(q){
     const kicker=document.querySelector('#overlay-daily-mission .daily-kicker'); if(kicker) kicker.textContent='MISSÃO SAZONAL';
     const phaseEl=document.getElementById('daily-detail-phase'); if(phaseEl) phaseEl.textContent=`FASE ${phase+1}/${q.phases}`;
     const mapName=document.getElementById('daily-detail-map-name'); if(mapName) mapName.textContent=q.mapName;
-    const waves=document.getElementById('daily-detail-waves'); if(waves) waves.textContent=`${q.phaseTargets[phase]||25} waves`;
-    const mapHost=document.getElementById('daily-detail-map'); if(mapHost){ mapHost.innerHTML=dailyMapLayoutMarkup(q); const art=mapHost.querySelector('.daily-map-art'); if(art) art.__dailyMission=q; const can=mapHost.querySelector('[data-daily-map-preview]'); if(can) drawDailyMapPreview(can,q); }
-    const rewardHost=document.getElementById('daily-detail-reward'); if(rewardHost) rewardHost.innerHTML=q.reward?.kind==='character' ? `<div class="daily-reward-sprite daily-reward-sprite--large">${getCharacterSpriteMarkup(q.reward.charId,'menu')}</div><span class="daily-reward-copy">${escapeHtmlText(seasonalRewardLabel(q))}</span>` : dailyRewardSpriteMarkup(q.reward,true);
-    const mod=document.getElementById('daily-detail-modifier'); if(mod){mod.classList.remove('hidden');mod.textContent=`FASE: alcance ${q.phaseTargets[phase]||25} waves para avançar.`;}
+    const waves=document.getElementById('daily-detail-waves'); if(waves) waves.textContent=`${q.phaseTargets?.[phase]||25} waves`;
+    // Registra a ação ANTES de criar/desenhar o preview; falha de canvas nunca bloqueia o botão Jogar.
+    const start=document.getElementById('daily-start-btn');
+    if(start){
+        start.textContent='Jogar'; start.disabled=false;
+        start.onclick=(ev)=>{ev?.preventDefault?.();ev?.stopPropagation?.();startSeasonalMissionFromDetails();};
+    }
+    const mapHost=document.getElementById('daily-detail-map');
+    if(mapHost){
+        try{
+            mapHost.innerHTML=dailyMapLayoutMarkup(q);
+            const art=mapHost.querySelector('.daily-map-art'); if(art) art.__dailyMission=q;
+            const can=mapHost.querySelector('[data-daily-map-preview]'); if(can){try{drawDailyMapPreview(can,q);}catch(err){console.warn('Preview sazonal não desenhado:',err);}}
+        }catch(err){
+            console.warn('Falha no preview da missão sazonal:',err);
+            mapHost.innerHTML=`<div class="daily-map-art"><strong>${escapeHtmlText(q.mapName||'Mapa sazonal')}</strong></div>`;
+        }
+    }
+    const rewardHost=document.getElementById('daily-detail-reward');
+    if(rewardHost) rewardHost.innerHTML=q.reward?.kind==='character' ? `<div class="daily-reward-sprite daily-reward-sprite--large">${getCharacterSpriteMarkup(q.reward.charId,'menu')}</div><span class="daily-reward-copy">${escapeHtmlText(seasonalRewardLabel(q))}</span>` : dailyRewardSpriteMarkup(q.reward,true);
+    const mod=document.getElementById('daily-detail-modifier'); if(mod){mod.classList.remove('hidden');mod.textContent=`FASE: alcance ${q.phaseTargets?.[phase]||25} waves para avançar.`;}
     const cards=document.getElementById('daily-buffed-cards'); if(cards) cards.innerHTML=`<div class="daily-no-buffs">Missão sazonal • ${q.phases} fases • alcance o alvo indicado acima.</div>`;
     renderDailyEquipped();
-    const start=document.getElementById('daily-start-btn'); if(start){ start.textContent='Jogar'; start.onclick=()=>startSeasonalMissionFromDetails(); }
     const chars=document.getElementById('daily-character-btn'); if(chars) chars.classList.add('hidden');
+
+    // Trilha visual das cinco recompensas das fases pares (2, 4, 6, 8 e 10).
+    const panel=document.querySelector('#overlay-daily-mission .daily-detail-panel');
+    if(panel){
+        let track=document.getElementById('fd-seasonal-phase-track');
+        if(!track){track=document.createElement('section');track.id='fd-seasonal-phase-track';track.className='fd-seasonal-phase-track';
+            const grid=panel.querySelector('.daily-detail-grid'); if(grid) grid.insertAdjacentElement('afterend',track); else panel.appendChild(track);
+        }
+        const rewards=[
+            {phase:2,label:'100 Moedas',icon:'elements/coin.png'},
+            {phase:4,label:'20 Pontos Evo',icon:'elements/evo.png'},
+            {phase:6,label:'25 Sucatas',icon:'elements/scrap.png'},
+            {phase:8,label:'3 Gemas',icon:'elements/gems.png'},
+            {phase:10,label:'250 Moedas',icon:'elements/coin.png'}
+        ];
+        const claimed=new Set(Array.isArray(st.phaseRewardsClaimed)?st.phaseRewardsClaimed.map(Number):[]);
+        track.innerHTML=`<div class="fd-seasonal-track-head"><strong>RECOMPENSAS DE FASE</strong><span>Uma recompensa a cada 2 fases concluídas</span></div><div class="fd-seasonal-track-items">${rewards.map(r=>{const earned=claimed.has(r.phase)||phase>=r.phase;return `<div class="fd-seasonal-track-item ${earned?'is-earned':'is-pending'}"><span class="fd-seasonal-track-phase">FASE ${r.phase}</span><img src="${r.icon}" alt=""><b>${r.label}</b><small>${claimed.has(r.phase)?'Recompensa resgatável':'Ao concluir a fase'}</small></div>`;}).join('')}</div>`;
+    }
 }
+
 function startSeasonalMissionFromDetails(){
     const id=missionDetailSeasonalId; const q=getSeasonalQuest(id); const st=id?pd.seasonalQuests?.[id]:null;
     if(!q||!st||st.completed)return;
+    if(q.id==='la_france'){
+        document.getElementById('overlay-daily-mission')?.classList.add('hidden');
+        window.launchSeasonalQuest?.('la_france');
+        return;
+    }
     document.getElementById('overlay-daily-mission')?.classList.add('hidden');
     window.seasonalQuestLaunch={id:q.id}; window.isHardcoreMode=false; window.seasonalQuestRun=null;
     startRunAfterShop({seasonalQuest:true,seasonalQuestId:q.id,releaseTrialChar:q.trialCharId||''});
 }
 function renderDailyMissionDetails(){
+    document.getElementById('fd-seasonal-phase-track')?.remove();
     const m=getDailyMission(pd.daily.activeSlot); if(!m)return;
     const phase=Math.max(0,Math.min(9,m.phase));
     document.getElementById('daily-detail-title').textContent=m.title;
@@ -9377,6 +9419,20 @@ function ensureShopState() {
     if(typeof pd.shopState.login7.startedAt !== 'number' || !Number.isFinite(pd.shopState.login7.startedAt)) pd.shopState.login7.startedAt = 0;
     if(!Array.isArray(pd.shopState.login7.claimedDays)) pd.shopState.login7.claimedDays = [];
     pd.shopState.login7.claimedDays = pd.shopState.login7.claimedDays.map(Number).filter(n => n >= 1 && n <= 7).filter((n,i,a)=>a.indexOf(n)===i).sort((a,b)=>a-b);
+    // v2: cada janela de 24h começa somente quando a recompensa anterior é resgatada.
+    if(Number(pd.shopState.login7.sequenceVersion)!==2 || !pd.shopState.login7.claimTimestamps || typeof pd.shopState.login7.claimTimestamps!=='object'){
+        const legacyLast=pd.shopState.login7.claimedDays.length ? pd.shopState.login7.claimedDays[pd.shopState.login7.claimedDays.length-1] : 0;
+        pd.shopState.login7.claimTimestamps={};
+        // Saves antigos não guardavam o horário de cada resgate. Ancorar o último dia resgatado agora
+        // evita liberar vários dias de uma só vez por tempo acumulado na versão antiga.
+        if(legacyLast) pd.shopState.login7.claimTimestamps[legacyLast]=Date.now();
+        pd.shopState.login7.sequenceVersion=2;
+    }
+    for(const key of Object.keys(pd.shopState.login7.claimTimestamps)){
+        const day=Number(key), stamp=Number(pd.shopState.login7.claimTimestamps[key]);
+        if(!Number.isInteger(day)||day<1||day>7||!Number.isFinite(stamp)||stamp<0) delete pd.shopState.login7.claimTimestamps[key];
+        else pd.shopState.login7.claimTimestamps[day]=stamp;
+    }
     if(!pd.shopState.items || typeof pd.shopState.items !== 'object') pd.shopState.items = {};
     const ensureArr = (key, len) => {
         if(!Array.isArray(pd.shopState.items[key])) pd.shopState.items[key] = [];
@@ -9573,20 +9629,21 @@ function buyNextChipSlot() {
     const id = window.currentDetailCharId;
     if(!id || !pd.chars[id]) return;
     const char = ensureCharacterProgress(id);
-    const current = Math.min(5, Math.max(2, Number(char?.slots) || 2));
-    if (current >= 5) return;
-    const next = current + 1;
-    const cost = next === 3 ? 30 : (next === 4 ? 60 : 90);
-    if (pd.gems < cost) { showAlert(`Gemas insuficientes para desbloquear o ${next}º slot.`); return; }
-    showConfirm("Confirmar Compra", `Deseja comprar o ${next}º slot de chip para este personagem por ${cost} gemas?`, (res) => {
+    const current = Math.min(3, Math.max(2, Number(char?.slots) || 2));
+    if (current >= 3) return;
+    const next = 3;
+    const cost = 30;
+    if (pd.gems < cost) { showAlert('Gemas insuficientes para desbloquear o 3º slot.'); return; }
+    showConfirm('Confirmar Compra', 'Deseja comprar o 3º slot de chip para este personagem por 30 gemas?', (res) => {
         if(res) {
             pd.gems -= cost;
-            char.slots = next;
+            char.slots = 3;
             if (!Array.isArray(char.chips)) char.chips = [];
-            while (char.chips.length < next) char.chips.push(null);
+            while (char.chips.length < 3) char.chips.push(null);
+            char.chips=char.chips.slice(0,3);
             save();
             showCharDetail(id);
-            notify(`${next}º Slot Desbloqueado!`);
+            notify('3º Slot Desbloqueado!');
         }
     });
 }
@@ -9598,6 +9655,8 @@ function showCharDetail(id) {
     if (pd?.tutorial?.stage === 'force-strike-card' && id === 'strike') hideTutorialPointer();
         const c = CHARACTERS[id];
         const owned = !!pd.chars[id];
+        // Normaliza saves antigos antes de calcular bônus: chips dos antigos slots 4/5 não podem permanecer ativos.
+        if (owned) ensureCharacterProgress(id);
         const lvl = owned ? (pd.chars[id].level || 1) : 0;
         let statMult = owned ? (1 + (lvl - 1) * 0.15) : 1;
 
@@ -9742,8 +9801,11 @@ function showCharDetail(id) {
         const btnBuySlot = document.getElementById('btn-buy-slot');
 
         if(owned) {
-            let numSlots = pd.chars[id].slots || 2;
-            if(!pd.chars[id].chips) pd.chars[id].chips = Array(numSlots).fill(null);
+            let numSlots = Math.min(3, Math.max(2, Math.floor(Number(pd.chars[id].slots)||2)));
+            pd.chars[id].slots = numSlots;
+            if(!Array.isArray(pd.chars[id].chips)) pd.chars[id].chips = Array(numSlots).fill(null);
+            pd.chars[id].chips = pd.chars[id].chips.slice(0,3);
+            while(pd.chars[id].chips.length<numSlots) pd.chars[id].chips.push(null);
 
             for(let i=0; i<numSlots; i++) {
                 let slot = document.createElement('div');
@@ -9759,10 +9821,8 @@ function showCharDetail(id) {
                 slot.onclick = () => clickChipSlot(i);
                 slotsContainer.appendChild(slot);
             }
-            if(numSlots < 5) {
-                const nextSlot = numSlots + 1;
-                const nextCost = nextSlot === 3 ? 30 : (nextSlot === 4 ? 60 : 90);
-                btnBuySlot.textContent = `Desbloquear ${nextSlot}º Slot (${nextCost} Gemas)`;
+            if(numSlots < 3) {
+                btnBuySlot.textContent = 'Desbloquear 3º Slot (30 Gemas)';
                 btnBuySlot.classList.remove('hidden');
             } else {
                 btnBuySlot.classList.add('hidden');
@@ -10313,10 +10373,13 @@ function renderShop() {
         ensureShopState();
         const state = pd.shopState.login7;
         const now = Date.now();
-        const hasStarted = state.startedAt > 0;
-        const elapsedDays = hasStarted ? Math.floor(Math.max(0, now - state.startedAt) / (24 * 60 * 60 * 1000)) + 1 : 1;
-        const availableDay = hasStarted ? Math.min(7, elapsedDays) : 1;
         const claimed = new Set(state.claimedDays || []);
+        let nextDay = 1;
+        while(nextDay<=7 && claimed.has(nextDay)) nextDay++;
+        const DAY_MS=24*60*60*1000;
+        const previousClaimAt = nextDay>1 ? Number(state.claimTimestamps?.[nextDay-1])||0 : 0;
+        const unlockAt = nextDay===1 ? now : (previousClaimAt ? previousClaimAt+DAY_MS : now+DAY_MS);
+        const nextUnlocked = nextDay<=7 && now>=unlockAt;
         const rewards = [
             { day: 1, html: `${resourceIcon('coins','inline-sprite-icon')} 1k de moedas`, type: 'coins' },
             { day: 2, html: `${resourceIcon('evo','inline-sprite-icon')} 1k de Evo`, type: 'evo' },
@@ -10330,14 +10393,21 @@ function renderShop() {
         rewards.forEach(r => {
             const card = document.createElement('div');
             const isClaimed = claimed.has(r.day);
-            const unlocked = r.day <= availableDay;
+            const unlocked = r.day===nextDay && nextUnlocked;
             card.className = `card-item login7-reward-card ${isClaimed ? 'rarity-common' : (unlocked ? 'rarity-legendary' : 'rarity-epic')} ${isClaimed ? 'is-claimed' : (unlocked ? 'is-available' : 'is-locked')}`;
-            const status = isClaimed ? 'RESGATADO' : (!hasStarted && r.day === 1 ? 'INICIAR LOGIN' : (unlocked ? 'RESGATAR' : `EM ${r.day-availableDay} DIA(S)`));
+            let status = isClaimed ? 'RESGATADO' : (unlocked ? (r.day===1 ? 'RESGATAR' : 'RESGATAR') : (r.day===nextDay ? 'AGUARDE' : 'BLOQUEADO'));
             const disabled = isClaimed || !unlocked;
-            const nextAt = hasStarted && r.day === availableDay && !isClaimed ? state.startedAt + (r.day-1) * 24 * 60 * 60 * 1000 : 0;
-            const remaining = nextAt > now ? nextAt - now : 0;
-            const timerText = (!disabled && remaining === 0 && r.day > 1) ? 'Disponível agora' : (r.day > availableDay && hasStarted ? `Libera em ${Math.ceil((state.startedAt + (r.day-1)*86400000 - now)/3600000)}h` : '');
-            card.innerHTML = `<div class="login7-reward-day">DIA ${r.day}</div><div class="login7-reward-description">${r.html}</div><div class="login7-reward-timer">${timerText}</div><button type="button" class="login7-reward-claim${isClaimed ? ' is-claimed' : ''}" ${disabled ? 'disabled' : ''} onclick="claim7DayLoginReward(${r.day})">${status}</button>`;
+            let timerText='';
+            if(!isClaimed && r.day===nextDay && !unlocked){
+                const remaining=Math.max(0,unlockAt-now);
+                const hours=Math.floor(remaining/3600000), mins=Math.floor((remaining%3600000)/60000);
+                timerText=`Disponível em ${hours}h ${mins}min após o resgate anterior`;
+            } else if(!isClaimed && r.day>nextDay){
+                timerText='Resgate o dia anterior para iniciar a próxima contagem';
+            } else if(unlocked){
+                timerText='Disponível agora';
+            }
+            card.innerHTML = `<div class="login7-reward-head"><div class="login7-reward-day">DIA ${r.day}</div><button type="button" class="login7-status-btn" title="Ver status" aria-label="Ver status da recompensa do dia ${r.day}" onclick="event.stopPropagation();showLogin7RewardStatus(${r.day})"><img src="elements/status.png" alt="Ver status"></button></div><div class="login7-reward-description">${r.html}</div><div class="login7-reward-timer">${timerText}</div><button type="button" class="login7-reward-claim${isClaimed ? ' is-claimed' : ''}" ${disabled ? 'disabled' : ''} onclick="claim7DayLoginReward(${r.day})">${status}</button>`;
             login7List.appendChild(card);
         });
         if (claimed.size >= 7) {
@@ -11133,11 +11203,17 @@ function claim7DayLoginReward(day) {
     const login7 = pd.shopState.login7;
     const d = Math.max(1, Math.min(7, Math.floor(Number(day) || 0)));
     if (login7.claimedDays.includes(d)) { showAlert('Essa recompensa já foi resgatada.'); return; }
-    const now = Date.now();
-    if (!login7.startedAt) login7.startedAt = now;
-    const unlockAt = login7.startedAt + (d - 1) * 24 * 60 * 60 * 1000;
-    if (now < unlockAt) { showAlert(`O dia ${d} ainda não foi liberado.`); return; }
-    if (d > 1 && !login7.claimedDays.includes(d - 1)) { showAlert('Você precisa resgatar o dia anterior primeiro.'); return; }
+    const now = Date.now(), DAY_MS=24*60*60*1000;
+    let nextDay=1;
+    while(nextDay<=7 && login7.claimedDays.includes(nextDay)) nextDay++;
+    if(d!==nextDay){showAlert('Resgate a recompensa seguinte na ordem, sem pular dias.');return;}
+    const previousClaimAt=d>1?(Number(login7.claimTimestamps?.[d-1])||0):0;
+    const unlockAt=d===1?0:(previousClaimAt?previousClaimAt+DAY_MS:now+DAY_MS);
+    if(now<unlockAt){
+        const hours=Math.ceil((unlockAt-now)/3600000);
+        showAlert(`A recompensa do dia ${d} será liberada 24 horas após o resgate do dia ${d-1}. Faltam aproximadamente ${hours} hora(s).`);
+        return;
+    }
 
     const queues = [];
     const instant = [];
@@ -11154,8 +11230,12 @@ function claim7DayLoginReward(day) {
     if (instant.length) queues.unshift({ type:'instant', title:`Login de 7 Dias — Dia ${d}`, contents:instant });
     login7.claimedDays.push(d);
     login7.claimedDays = [...new Set(login7.claimedDays)].sort((a,b)=>a-b);
+    if(!login7.claimTimestamps||typeof login7.claimTimestamps!=='object')login7.claimTimestamps={};
+    login7.claimTimestamps[d]=now;
+    login7.sequenceVersion=2;
+    if(d===1&&!login7.startedAt)login7.startedAt=now;
     save(); updateUI(); renderChars?.(); renderShop();
-    if (queues.length) startGachaQueue(queues); else notify(`Dia ${d} resgatado.`);
+    if (queues.length) startGachaQueue(queues); else notify(`Dia ${d} resgatado. O próximo será liberado após 24 horas.`);
 }
 
 function claimDailyReward() {
@@ -15577,7 +15657,7 @@ if (!isBossAlive) {
     if(sandboxAutoSpawnEnabled && !isBossAlive && Math.random() < 0.003) { itemsMap.push({ x: (Math.random()-0.5)*2800, y: (Math.random()-0.5)*2800, type: 'chest', r: 15 }); }
     
     // Metrópole
-    if((window.currentMap === 6 || window.currentMap === 25) && Math.random() < (isUhcGameplayActive() ? 0.015 : 0.003)) {
+    if(window.currentMap === 6 && Math.random() < (isUhcGameplayActive() ? 0.015 : 0.003)) {
         let side = Math.floor(Math.random()*4);
         let cx, cy, cvx, cvy;
         const roadStep = 640;
@@ -25470,8 +25550,8 @@ function spawnFractureEnemy(fracture, options = {}) {
     const type = pool[Math.floor(Math.random() * pool.length)];
     const distance = 25 + Math.random() * 70;
     const sideAngle = fracture.angle + (Math.random() - 0.5) * 0.9 + Math.PI;
-    const x = Math.max(-1480, Math.min(1480, fracture.x + Math.cos(sideAngle) * distance));
-    const y = Math.max(-1480, Math.min(1480, fracture.y + Math.sin(sideAngle) * distance));
+    let x = Math.max(-1480, Math.min(1480, fracture.x + Math.cos(sideAngle) * distance));
+    let y = Math.max(-1480, Math.min(1480, fracture.y + Math.sin(sideAngle) * distance));
     const oldMap = window.currentMap;
     // Reutiliza a configuração completa do spawn normal sem alterar permanentemente o mapa.
     window.currentMap = fracture.mapId;
@@ -42957,7 +43037,7 @@ background-size:83px 101px,137px 149px,211px 187px;background-position:4px 0,49p
     const el=document.getElementById('shop-free-giveaway');if(!el)return;
     const claimed=!!getGiftState().fdWinterGiveawayClaimed;
     el.innerHTML=`<article class="card-item rarity-epic fd-free-giveaway-card">
-      <img class="box-sprite" src="elements/gift.png" alt="Pacote de presentes">
+      <img class="box-sprite" src="elements/gift_box.png" alt="Pacote de presentes">
       <strong>Pacote de Presentes</strong>
       <p>15 Caixas Normais · 7 de Metal · 2 de Ouro · 2 Cromadas · 10 Presentes de Natal</p>
       <p>4.500 Moedas · 2.500 Evo · 7.500 Sucatas</p>
@@ -43463,6 +43543,209 @@ background-size:83px 101px,137px 149px,211px 187px;background-position:4px 0,49p
     startWithMapMusic.__fdLaFranceMusic=true;window.startRunAfterShop=startWithMapMusic;try{startRunAfterShop=startWithMapMusic;}catch(_){}
   }
   console.info('FD: La France registrada, música por mapa, Torre Eiffel, pombos e elenco da Metrópole ativados.');
+})();
+</script>
+
+
+<style id="fd-la-france-button-isolation">
+#seasonal-quest-list [data-seasonal-id]{position:relative;isolation:isolate;z-index:0;}
+#seasonal-quest-list [data-seasonal-id]>.daily-play-btn{position:relative;z-index:2;flex-shrink:0;pointer-events:auto;}
+#seasonal-quest-list [data-seasonal-id="la_france"]{touch-action:pan-y;}
+</style>
+
+<style id="fd-dec25-seasonal-login-chip-fixes-style">
+.fd-seasonal-phase-track{margin:12px 0 4px;padding:14px;border-radius:18px;background:linear-gradient(145deg,rgba(27,39,58,.96),rgba(12,18,31,.96));border:1px solid rgba(120,180,220,.22)}
+.fd-seasonal-track-head{display:flex;align-items:flex-end;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.fd-seasonal-track-head strong{color:#fff;font-size:13px;letter-spacing:.08em}
+.fd-seasonal-track-head span{color:#b8c6d3;font-size:11px}
+.fd-seasonal-track-items{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+.fd-seasonal-track-item{min-width:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;padding:10px 6px;border-radius:14px;background:rgba(255,255,255,.045);border:1px solid rgba(255,255,255,.1);text-align:center}
+.fd-seasonal-track-item.is-earned{border-color:rgba(46,204,113,.42);background:rgba(46,204,113,.08)}
+.fd-seasonal-track-phase{font-size:10px;font-weight:900;color:#f1c40f}
+.fd-seasonal-track-item img{width:34px;height:34px;object-fit:contain}
+.fd-seasonal-track-item b{font-size:11px;color:#fff;line-height:1.2}
+.fd-seasonal-track-item small{font-size:9px;color:#aeb8c2;line-height:1.2}
+.login7-reward-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.login7-status-btn{width:30px;height:30px;min-width:30px;padding:4px!important;margin:0!important;border-radius:9px!important;background:rgba(52,152,219,.16)!important;border:1px solid rgba(52,152,219,.3)!important;box-shadow:none!important}
+.login7-status-btn img{width:19px;height:19px;object-fit:contain;display:block}
+.daily-reward-status{margin:0!important;padding:8px 12px!important;font-size:12px!important;gap:6px!important;border-radius:12px!important}
+@media(max-width:620px){.fd-seasonal-track-items{grid-template-columns:repeat(3,minmax(0,1fr))}.fd-seasonal-track-item img{width:30px;height:30px}}
+</style>
+
+
+<script id="fd-dec25-fracture-lafrance-login-chip-fixes">
+(function(){
+  'use strict';
+  const DAY_MS=24*60*60*1000;
+
+  // Daily reward status affordance.
+  window.showDailyRewardStatus=function(){
+    const today=new Date().toDateString();
+    const claimed=pd?.lastDaily===today;
+    const last=pd?.lastDaily?new Date(pd.lastDaily).toLocaleDateString('pt-BR'):'Nunca resgatada';
+    showAlert(claimed?`Recompensa diária já resgatada hoje. Último resgate: ${last}.`:`Recompensa diária disponível. Último resgate: ${last}.`);
+  };
+  window.showLogin7RewardStatus=function(day){
+    if(typeof ensureShopState==='function')ensureShopState();
+    const st=pd?.shopState?.login7||{claimedDays:[],claimTimestamps:{}};
+    const d=Math.max(1,Math.min(7,Math.floor(Number(day)||1)));
+    const claimed=(st.claimedDays||[]).includes(d);
+    let status=claimed?'Recompensa já resgatada.':'Recompensa ainda bloqueada.';
+    if(!claimed){
+      let next=1;while(next<=7&&(st.claimedDays||[]).includes(next))next++;
+      if(d===next){
+        const unlockAt=d===1?Date.now():(Number(st.claimTimestamps?.[d-1])||Date.now())+DAY_MS;
+        const remaining=Math.max(0,unlockAt-Date.now());
+        status=remaining<=0?'Disponível para resgate.':`Disponível em aproximadamente ${Math.ceil(remaining/3600000)} hora(s).`;
+      }else if(d>next)status='Resgate o dia anterior para iniciar a próxima contagem de 24 horas.';
+    }
+    showAlert(`Login de 7 dias — Dia ${d}
+${status}`);
+  };
+
+  // Each seasonal card owns its own Play handler; no global click capture is shared between cards.
+  // This prevents an adjacent card/button from accidentally triggering La France.
+  const oldOpen=window.openSeasonalMissionDetails;
+  if(typeof oldOpen==='function'&&!oldOpen.__fdLaFranceSafeOpen){
+    const open=function(id){
+      const questId=String(id||'');
+      window.__fdSeasonalDetailsId=questId;
+      const result=oldOpen.apply(this,arguments);
+      if(questId==='la_france'){
+        const start=document.getElementById('daily-start-btn');
+        if(start){
+          start.textContent='Jogar';
+          start.disabled=false;
+          start.onclick=function(ev){
+            ev?.preventDefault?.();ev?.stopPropagation?.();
+            const q=window.getSeasonalQuest?.('la_france');
+            const st=pd?.seasonalQuests?.la_france;
+            if(!q||!st||st.completed){showAlert('Esta missão sazonal já foi concluída.');return;}
+            document.getElementById('overlay-daily-mission')?.classList.add('hidden');
+            window.seasonalQuestRun=null;
+            window.seasonalQuestLaunch={id:'la_france',trialChar:false};
+            window.isHardcoreMode=false;
+            const startRun=window.startRunAfterShop||(typeof startRunAfterShop==='function'?startRunAfterShop:null);
+            if(typeof startRun==='function')startRun({seasonalQuest:true,seasonalQuestId:'la_france',releaseTrialChar:''});
+            else showAlert('Não foi possível iniciar La France: rotina de partida indisponível.');
+          };
+        }
+      }
+      return result;
+    };
+    open.__fdLaFranceSafeOpen=true;window.openSeasonalMissionDetails=open;
+    try{openSeasonalMissionDetails=open;}catch(_){}
+  }
+  const oldRenderSeasonal=window.renderSeasonalQuests||(typeof renderSeasonalQuests==='function'?renderSeasonalQuests:null);
+  if(typeof oldRenderSeasonal==='function'&&!oldRenderSeasonal.__fdLaFranceIsolatedButtons){
+    const bindLaFranceButton=function(){
+      const card=document.querySelector('#seasonal-quest-list [data-seasonal-id="la_france"]');
+      const button=card?.querySelector('.daily-play-btn');
+      if(button&&!button.__fdLaFranceButtonBound){
+        button.__fdLaFranceButtonBound=true;
+        button.removeAttribute('onclick');
+        button.onclick=null;
+        button.addEventListener('click',function(ev){
+          ev.preventDefault();ev.stopPropagation();
+          const q=window.getSeasonalQuest?.('la_france');
+          const st=pd?.seasonalQuests?.la_france;
+          if(q&&st&&!st.completed)window.openSeasonalMissionDetails('la_france');
+        });
+      }
+    };
+    const renderSeasonal=function(){
+      const result=oldRenderSeasonal.apply(this,arguments);
+      bindLaFranceButton();
+      return result;
+    };
+    renderSeasonal.__fdLaFranceIsolatedButtons=true;
+    window.renderSeasonalQuests=renderSeasonal;
+    try{renderSeasonalQuests=renderSeasonal;}catch(_){}
+    bindLaFranceButton();
+  }
+  const oldClose=window.closeDailyMissionDetails;
+  if(typeof oldClose==='function'&&!oldClose.__fdLaFranceClearId){
+    const close=function(){window.__fdSeasonalDetailsId='';return oldClose.apply(this,arguments);};
+    close.__fdLaFranceClearId=true;window.closeDailyMissionDetails=close;try{closeDailyMissionDetails=close;}catch(_){}
+  }
+
+  // Fractured portal spawns use the same fully initialized enemy factory as normal waves.
+  const oldFractureSpawn=window.spawnFractureEnemy||(typeof spawnFractureEnemy==='function'?spawnFractureEnemy:null);
+  const standardSpawn=window.spawnEnemy||(typeof spawnEnemy==='function'?spawnEnemy:null);
+  const specialBiomeSpawners=new Set([15,22,23,24]);
+  if(typeof oldFractureSpawn==='function'&&typeof standardSpawn==='function'&&!oldFractureSpawn.__fdSafeEntitySpawn){
+    const spawnFractureSafely=function(fracture,options={}){
+      if(!fracture)return false;
+      const id=Math.floor(Number(fracture.mapId));
+      if(options?.sandbox||fracture.sandbox||fracture.manual||specialBiomeSpawners.has(id))return oldFractureSpawn.apply(this,arguments);
+      if(Number(wave)%10===0||(Array.isArray(enemies)&&enemies.some(e=>e&&e.isBoss)))return false;
+      const pool=(window.getFractureBiomePool||getFractureBiomePool)(id)||[];
+      let eligible=pool.filter(type=>{
+        const entry=Number(getEnemyEntryWave(type,wave));
+        return Number.isFinite(entry) ? entry<=Number(wave) : false;
+      });
+      // Never fall back to the older partially initialized Fracture entity when a pool is empty.
+      // Use a simple canonical enemy instead, still initialized by the normal spawn factory.
+      if(!eligible.length)eligible=['basico','velocista'].filter(type=>Number(getEnemyEntryWave(type,wave)||1)<=Number(wave));
+      if(!eligible.length)return false;
+      const type=eligible[Math.floor(Math.random()*eligible.length)];
+      const radius=24;
+      const blocked=(x,y)=>{
+        if(player&&Math.hypot(x-player.x,y-player.y)<(Number(player.r)||18)+radius+44)return true;
+        if(Array.isArray(enemies)&&enemies.some(e=>e&&Number(e.hp)>0&&Math.hypot(x-Number(e.x),y-Number(e.y))<radius+Math.max(10,Number(e.size)||14)+12))return true;
+        return Array.isArray(obstacles)&&obstacles.some(o=>o&&Number.isFinite(Number(o.x))&&Number.isFinite(Number(o.y))&&o.type!=='mud'&&o.type!=='car'&&o.type!=='bamboo_spike'&&Math.hypot(x-Number(o.x),y-Number(o.y))<(Number(o.r)||0)+radius+12);
+      };
+      let point=null;
+      const fx=Math.max(-1400,Math.min(1400,Number(fracture.x)||0));
+      const fy=Math.max(-1400,Math.min(1400,Number(fracture.y)||0));
+      for(let i=0;i<36;i++){
+        const a=(Number(fracture.angle)||0)+(Math.random()-.5)*Math.PI*2;
+        const d=Math.max(72,(Number(fracture.r)||28)+42)+Math.random()*58;
+        const x=Math.max(-1440,Math.min(1440,fx+Math.cos(a)*d));
+        const y=Math.max(-1440,Math.min(1440,fy+Math.sin(a)*d));
+        if(!blocked(x,y)){point={x,y};break;}
+      }
+      if(!point){
+        try{
+          const safePoint=getSafeSpawnPoint(radius,320,64);
+          if(safePoint&&!blocked(Number(safePoint.x),Number(safePoint.y)))point={x:Number(safePoint.x),y:Number(safePoint.y)};
+        }catch(_){}
+      }
+      if(!point){
+        for(let i=0;i<96;i++){
+          const x=(Math.random()*2-1)*1320,y=(Math.random()*2-1)*1320;
+          if(!blocked(x,y)){point={x,y};break;}
+        }
+      }
+      // A skipped portal spawn is safer than creating an enemy inside a wall or another entity.
+      if(!point)return false;
+      const prevMap=window.currentMap, prevBypass=!!window.__fdBypassSurvivalRoster;
+      let spawned=null;
+      try{
+        window.__fdBypassSurvivalRoster=true;
+        window.currentMap=id;
+        spawned=standardSpawn(type,point,null);
+      }catch(err){console.warn('Fracture standard spawn fallback:',err);}
+      finally{window.currentMap=prevMap;window.__fdBypassSurvivalRoster=prevBypass;}
+      if(!spawned)return false;
+      spawned.hp=Math.max(1,Number(spawned.hp)||Number(spawned.maxHp)||1);
+      spawned.maxHp=Math.max(spawned.hp,Number(spawned.maxHp)||spawned.hp);
+      spawned.fracturedOrigin=true;
+      spawned.fractureMapId=id;
+      spawned.skinSourceMapId=Number.isInteger(Number(spawned.skinSourceMapId))?spawned.skinSourceMapId:id;
+      spawned.spawnBiome=id;
+      spawned.dropOriginMapId=id;
+      spawned.entryWave=Math.max(1,Number(spawned.entryWave)||getEnemyEntryWave(type,wave)||1);
+      spawned.spawnWave=Math.max(1,Number(spawned.spawnWave)||Number(wave)||1);
+      spawned.fracturedSkinType=(typeof getFracturedEnemySkinType==='function'?getFracturedEnemySkinType(spawned):null)||spawned.skinOverride||spawned.fracturedSkinType||null;
+      spawned.sandbox=false;spawned.fdSandboxSpawned=false;
+      return spawned;
+    };
+    spawnFractureSafely.__fdSafeEntitySpawn=true;
+    window.spawnFractureEnemy=spawnFractureSafely;
+    try{spawnFractureEnemy=spawnFractureSafely;}catch(_){}
+  }
+  console.info('FD: Fraturado, La France, status diário, login sequencial e slots de chips atualizados.');
 })();
 </script>
 
