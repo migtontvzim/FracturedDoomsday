@@ -2111,7 +2111,8 @@ body.fd-entry-cinematic #game-hud{display:block!important;visibility:visible!imp
                 <button class="btn-menu settings-option" type="button" onclick="toggleDevSetting('infinitePassXp')">Passe XP infinito: <br><span id="dev-inf-pass-xp" style="color:var(--btn-red)">Desativado</span></button>
                 <button class="btn-menu settings-option" type="button" onclick="toggleDevSetting('allTitles')">Todos os títulos: <br><span id="dev-all-titles" style="color:var(--btn-red)">Desativado</span></button>
                 <button class="btn-menu settings-option" type="button" onclick="toggleDevSetting('unlockAllPets')">Obter todos os pets: <br><span id="dev-all-pets" style="color:var(--btn-red)">Desativado</span></button>
-                <button class="btn-menu settings-option" type="button" onclick="toggleDevSetting('showAllDailyMissions')" title="Quando ativado, mostra todas as missões diárias do catálogo.">Ver todas as missões diárias: <br><span id="dev-show-all-daily" style="color:var(--btn-red)">Desativado</span></button>
+                <button class="btn-menu settings-option" type="button" onclick="fdTogglePerf()">Medidor de desempenho: <br><span id="fd-perf-state" style="color:var(--btn-red)">Desativado</span></button>
+<button class="btn-menu settings-option" type="button" onclick="toggleDevSetting('showAllDailyMissions')" title="Quando ativado, mostra todas as missões diárias do catálogo.">Ver todas as missões diárias: <br><span id="dev-show-all-daily" style="color:var(--btn-red)">Desativado</span></button>
                 <button class="btn-menu settings-option" type="button" onclick="resetDevAccount()">Reset de conta</button>
 <button class="btn-menu settings-option" type="button" onclick="resetMapDestination()">Reset de mapa</button>
                 <div class="settings-option" style="display:flex; flex-direction:column; justify-content:center; gap:8px; min-height:84px; background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.10); border-radius:14px; padding:12px;">
@@ -4401,7 +4402,7 @@ function spawnCharacterSupportAllies(charId, opts = {}) {
         push({ type: 'penguin', dmg: (baseDmg || 12) * dmgMult * 0.6, life: 999999, cd: 0.7, speed: 2.7 });
     }
     if (id === 'ripper') {
-        push({ type: 'speaker', ref: 'ripper_speaker', ownerChar: 'ripper', dmg: (baseDmg || 12) * dmgMult * 0.55, life: 999999, cd: 0.65, x: baseX, y: baseY });
+        push({ type: 'speaker', isTurret: true, ref: 'ripper_speaker', ownerChar: 'ripper', dmg: (baseDmg || 12) * dmgMult * 0.55, life: 999999, cd: 0.65, x: baseX, y: baseY });
     }
     if (id === 'miss_macaron') {
         if (typeof spawnMissMacaronTeaTable === 'function') spawnMissMacaronTeaTable(baseX, baseY);
@@ -7333,6 +7334,16 @@ function getDestinationChoices() {
     return shuffleWithSeed(MAPS.map((name, index) => index).filter(index => index < 12 || index === 13 || index === 14 || index === 15 || index === 19 || index === 21), seed).slice(0, 3);
 }
 
+function fdColiseumThumb(c,w,h){
+    const k=w/1100,ww=1100,hh=h/k,x0=-ww/2,y0=-hh/2;
+    c.save();c.scale(k,k);c.translate(-x0,-y0);
+    c.fillStyle=window.fdGetColiseumPattern?.()||'#b48a5a';c.fillRect(x0,y0,ww,hh);
+    c.globalAlpha=.18;c.strokeStyle='#6b4a30';c.lineWidth=2;
+    for(let x=-640;x<=640;x+=128){c.beginPath();c.moveTo(x,y0);c.lineTo(x,y0+hh);c.stroke();}
+    for(let y=-640;y<=640;y+=128){c.beginPath();c.moveTo(x0,y);c.lineTo(x0+ww,y);c.stroke();}
+    c.globalAlpha=1;for(const [s,l] of [['rgba(236,206,160,.34)',14],['rgba(67,49,34,.42)',5]]){c.strokeStyle=s;c.lineWidth=l;c.beginPath();c.arc(0,0,Math.min(430,hh*.42),0,7);c.stroke();}
+    c.restore();
+}
 function drawDestinationPreview(canvas, mapId) {
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
@@ -7345,6 +7356,8 @@ function drawDestinationPreview(canvas, mapId) {
     c.clearRect(0,0,w,h);
     if (Number(mapId) === 20 && typeof drawKidsDayPreviewCanvas === 'function') { drawKidsDayPreviewCanvas(canvas); return; }
     if (Number(mapId) === 21 && typeof window.fdDrawSkyPreviewCanvas === 'function') { window.fdDrawSkyPreviewCanvas(c,w,h); return; }
+    if (Number(mapId) === 15) { fdColiseumThumb(c,w,h); return; }
+    if (Number(mapId) === 25 && window.fdDrawLaFrancePreviewCanvas) { window.fdDrawLaFrancePreviewCanvas(canvas); return; }
     if (Number(mapId) === 22) {
         const sea=c.createLinearGradient(0,0,w,h);sea.addColorStop(0,'#08719a');sea.addColorStop(.45,'#1595bd');sea.addColorStop(1,'#064e79');c.fillStyle=sea;c.fillRect(0,0,w,h);
         for(let i=0;i<30;i++){const x=(i*43+11)%w,y=(i*31+7)%h;c.strokeStyle=i%3===0?'rgba(239,255,255,.52)':'rgba(125,225,246,.27)';c.lineWidth=i%4===0?2:1;c.beginPath();c.moveTo(x,y);c.quadraticCurveTo(x+8,y-3,x+16+(i%5)*3,y+Math.sin(i)*2);c.stroke();}
@@ -8184,20 +8197,20 @@ function drawDailyMapPreview(canvas,m){
         }
         c.strokeStyle='rgba(68,41,22,.33)';c.lineWidth=2;for(let i=0;i<=cols;i++){c.beginPath();c.moveTo(i*cw2,0);c.lineTo(i*cw2,h);c.stroke();}for(let i=0;i<=rows;i++){c.beginPath();c.moveTo(0,i*ch2);c.lineTo(w,i*ch2);c.stroke();}
         c.strokeStyle='rgba(239,207,158,.26)';c.lineWidth=1.4;for(let i=0;i<9;i++){const yy=(i+.55)*h/9;c.beginPath();c.moveTo(-10,yy);for(let xx=0;xx<=w+20;xx+=22){const oy=Math.sin(xx*.045+i)*3;c.lineTo(xx,yy+oy);}c.stroke();}
-        c.fillStyle='rgba(63,37,19,.28)';for(let i=0;i<18;i++){const seed=fdPseudoSeed(i+11,31),px=(seed%97)/97*w,py=((seed>>8)%97)/97*h;c.beginPath();c.ellipse(px,py,1.2+(seed%6),.8+((seed>>5)%5),seed*.001,0,Math.PI*2);c.fill();}
+        c.fillStyle='rgba(63,37,19,.28)';for(let i=0;i<18;i++){const seed=fdPseudoSeed(i+11,31),px=(seed%97)/97*w,py=((seed>>>8)%97)/97*h;c.beginPath();c.ellipse(px,py,1.2+(seed%6),.8+((seed>>>5)%5),seed*.001,0,Math.PI*2);c.fill();}
         c.strokeStyle='rgba(250,220,172,.22)';c.lineWidth=1.2;for(let i=0;i<3;i++){const cx=w*(.18+i*.31),cy=h*(.27+(i%2)*.44);c.beginPath();c.moveTo(cx-10,cy);c.lineTo(cx,cy-7);c.lineTo(cx+10,cy);c.lineTo(cx,cy+7);c.closePath();c.stroke();}
         c.restore();
     } else if(m.mapVariant==='thaw'){
         const pat=(typeof getPlainsGrassPattern==='function')?getPlainsGrassPattern():null;c.fillStyle=pat||'#496b66';c.fillRect(0,0,w,h);c.fillStyle='rgba(92,168,194,.25)';c.fillRect(0,0,w,h);
         const snowPat=(typeof getBiomeSnowPattern==='function')?getBiomeSnowPattern():null;
-        for(let i=0;i<15;i++){const seed=fdPseudoSeed(i+20,i+7),px=((seed>>4)%1000)/1000*w,py=((seed>>13)%1000)/1000*h,rx=Math.max(18,w*(.055+(seed%30)/1000)),ry=Math.max(10,h*(.035+((seed>>6)%24)/1000));drawDailyThawSnowPatch(c,px,py,rx,ry,seed,snowPat);}
-        c.fillStyle='rgba(255,255,255,.26)';for(let i=0;i<30;i++){const seed=fdPseudoSeed(i+7,55),px=((seed>>4)%997)/997*w,py=((seed>>12)%991)/991*h;c.fillRect(px,py,1.5+(seed%3),1+(seed%2));}
+        for(let i=0;i<15;i++){const seed=fdPseudoSeed(i+20,i+7),px=((seed>>>4)%1000)/1000*w,py=((seed>>>13)%1000)/1000*h,rx=Math.max(18,w*(.055+(seed%30)/1000)),ry=Math.max(10,h*(.035+((seed>>>6)%24)/1000));drawDailyThawSnowPatch(c,px,py,rx,ry,seed,snowPat);}
+        c.fillStyle='rgba(255,255,255,.26)';for(let i=0;i<30;i++){const seed=fdPseudoSeed(i+7,55),px=((seed>>>4)%997)/997*w,py=((seed>>>12)%991)/991*h;c.fillRect(px,py,1.5+(seed%3),1+(seed%2));}
     } else if(m.mapVariant==='permafrost'){
         c.fillStyle='#78c9e5';c.fillRect(0,0,w,h);c.save();
         const cols=5,rows=3,cw2=w/cols,ch2=h/rows;c.strokeStyle='rgba(38,125,159,.48)';c.lineWidth=2;
-        for(let i=0;i<cols;i++)for(let j=0;j<rows;j++){const seed=fdPseudoSeed(i+60,j+12),px=i*cw2+cw2*.5+((seed%18)-9),py=j*ch2+ch2*.5+(((seed>>5)%18)-9),rx=cw2*.32+(seed%12),ry=ch2*.28+((seed>>8)%10);c.fillStyle='rgba(192,243,255,.18)';c.beginPath();c.ellipse(px,py,rx,ry,(seed%628)/100,0,Math.PI*2);c.fill();}
-        for(let i=0;i<28;i++){const seed=fdPseudoSeed(i+3,91),px=((seed>>4)%997)/997*w,py=((seed>>12)%991)/991*h;c.strokeStyle=i%2?'rgba(241,253,255,.55)':'rgba(42,131,166,.62)';c.beginPath();c.moveTo(px,py);c.lineTo(px+8+(seed%18),py-5-(seed%7));c.lineTo(px+18+(seed%24),py+5+(seed%9));c.stroke();}
-        c.fillStyle='rgba(255,255,255,.22)';for(let i=0;i<70;i++){const seed=fdPseudoSeed(i+8,37),px=((seed>>5)%997)/997*w,py=((seed>>14)%991)/991*h;c.beginPath();c.arc(px,py,.7+(seed%18)/10,0,Math.PI*2);c.fill();}c.restore();
+        for(let i=0;i<cols;i++)for(let j=0;j<rows;j++){const seed=fdPseudoSeed(i+60,j+12),px=i*cw2+cw2*.5+((seed%18)-9),py=j*ch2+ch2*.5+(((seed>>>5)%18)-9),rx=cw2*.32+(seed%12),ry=ch2*.28+((seed>>>8)%10);c.fillStyle='rgba(192,243,255,.18)';c.beginPath();c.ellipse(px,py,rx,ry,(seed%628)/100,0,Math.PI*2);c.fill();}
+        for(let i=0;i<28;i++){const seed=fdPseudoSeed(i+3,91),px=((seed>>>4)%997)/997*w,py=((seed>>>12)%991)/991*h;c.strokeStyle=i%2?'rgba(241,253,255,.55)':'rgba(42,131,166,.62)';c.beginPath();c.moveTo(px,py);c.lineTo(px+8+(seed%18),py-5-(seed%7));c.lineTo(px+18+(seed%24),py+5+(seed%9));c.stroke();}
+        c.fillStyle='rgba(255,255,255,.22)';for(let i=0;i<70;i++){const seed=fdPseudoSeed(i+8,37),px=((seed>>>5)%997)/997*w,py=((seed>>>14)%991)/991*h;c.beginPath();c.arc(px,py,.7+(seed%18)/10,0,Math.PI*2);c.fill();}c.restore();
     } else {
         try { drawDestinationPreview(canvas,Number(m.mapIndex)); }
         catch(_){ c.fillStyle='#222b38'; c.fillRect(0,0,w,h); }
@@ -8216,7 +8229,7 @@ function renderDailyMapPreviews(root){
             modifierKey:canvas.dataset.modifierKey||art.dataset.modifierKey||''
         }:null;
         const mission=art?.__dailyMission || fallback;
-        if(mission)drawDailyMapPreview(canvas,mission);
+        if(mission)try{drawDailyMapPreview(canvas,mission);}catch(err){console.warn("thumb",err);}
     });
 }
 function formatDailyCountdown(ms){
@@ -8351,7 +8364,7 @@ function renderSeasonalMissionDetails(q){
     const kicker=document.querySelector('#overlay-daily-mission .daily-kicker'); if(kicker) kicker.textContent='MISSÃO SAZONAL';
     const phaseEl=document.getElementById('daily-detail-phase'); if(phaseEl) phaseEl.textContent=`FASE ${phase+1}/${q.phases}`;
     const mapName=document.getElementById('daily-detail-map-name'); if(mapName) mapName.textContent=q.mapName;
-    const waves=document.getElementById('daily-detail-waves'); if(waves) waves.textContent=`${q.phaseTargets?.[phase]||25} hordas`;
+    const waves=document.getElementById('daily-detail-hordas'); if(waves) waves.textContent=`${q.phaseTargets?.[phase]||25} hordas`;
     // Registra a ação ANTES de criar/desenhar o preview; falha de canvas nunca bloqueia o botão Jogar.
     const start=document.getElementById('daily-start-btn');
     if(start){
@@ -8441,7 +8454,7 @@ function renderDailyMissionDetails(){
     document.getElementById('daily-detail-title').textContent=m.title;
     document.getElementById('daily-detail-phase').textContent=`FASE ${phase+1}/10`;
     document.getElementById('daily-detail-map-name').textContent=m.mapName;
-    document.getElementById('daily-detail-waves').textContent=`${m.phaseTargets[phase]} hordas`;
+    document.getElementById('daily-detail-hordas').textContent=`${m.phaseTargets[phase]} hordas`;
     document.getElementById('daily-detail-map').innerHTML=dailyMapLayoutMarkup(m);
     const detailArt=document.querySelector('#daily-detail-map .daily-map-art');
     if(detailArt) detailArt.__dailyMission=m;
@@ -20862,8 +20875,8 @@ function updateEnemies(dt) {
                     const cardboardMult = getEnemyDifficultyMultiplierFromEntry('cardboard_head', spawnWave, wave);
                     const camelFractured = !!e.fracturedOrigin;
                     const camelSourceMap = fd1GetDropOriginMapId(e, window.currentMap);
-                    enemies.push({ x:e.x-10, y:e.y, type:'basico', hp:30*basicMult, maxHp:30*basicMult, speed:1.5, baseDmg:5*basicMult, dmg:5*basicMult, size:12, cd:0, color:'#e74c3c', poison:{timer:0,dmg:0,tickCd:0}, slowTimer:0, weakenTimer:0, burnTimer:0, freezeTimer:0, burnDmg:0, speedBuffTimer:0, soak:0, shockTimer:0, shockSemiTimer:0, shockTick:0, shockSemiTick:0, shockDmg:0, shockSemiDmg:0, shockRate:0.3, semiShockRate:0.4, spawnBiome:camelSourceMap, skinSourceMapId:camelSourceMap, dropOriginMapId:camelSourceMap, fracturedOrigin:camelFractured, fractureMapId:camelFractured ? camelSourceMap : null, enemySkin:null, fracturedSkinType:null, resolvedFracturedSkinType:null, _skinTypeForEnemy:null });
-                    enemies.push({ x:e.x+10, y:e.y, type:'cardboard_head', hp:45*cardboardMult, maxHp:45*cardboardMult, speed:1.35, baseDmg:5*cardboardMult, dmg:5*cardboardMult, size:15, cd:0, color:'#b8793c', poison:{timer:0,dmg:0,tickCd:0}, slowTimer:0, weakenTimer:0, burnTimer:0, freezeTimer:0, burnDmg:0, speedBuffTimer:0, soak:0, shockTimer:0, shockSemiTimer:0, shockTick:0, shockSemiTick:0, shockDmg:0, shockSemiDmg:0, shockRate:0.3, semiShockRate:0.4, isGlobalArmored:true, breakIntoBasic:true, spawnBiome:camelSourceMap, skinSourceMapId:camelSourceMap, dropOriginMapId:camelSourceMap, fracturedOrigin:camelFractured, fractureMapId:camelFractured ? camelSourceMap : null, enemySkin:null, fracturedSkinType:null, resolvedFracturedSkinType:null, _skinTypeForEnemy:null });
+                    enemies.push({ x:e.x-10, y:e.y, type:'basico', hp:30*basicMult, maxHp:30*basicMult, speed:1.5, baseDmg:5*basicMult, dmg:5*basicMult, size:12, cd:0, color:'#e74c3c', poison:{timer:0,dmg:0,tickCd:0}, slowTimer:0, weakenTimer:0, burnTimer:0, freezeTimer:0, burnDmg:0, speedBuffTimer:0, soak:0, shockTimer:0, shockSemiTimer:0, shockTick:0, shockSemiTick:0, shockDmg:0, shockSemiDmg:0, shockRate:0.3, semiShockRate:0.4, spawnBiome:camelSourceMap, skinSourceMapId:camelSourceMap, dropOriginMapId:camelSourceMap, lineageMapId:camelSourceMap, originBiomeId:camelSourceMap, fracturedOrigin:camelFractured, fractureMapId:camelFractured ? camelSourceMap : null, enemySkin:null, fracturedSkinType:null, resolvedFracturedSkinType:null, _skinTypeForEnemy:null });
+                    enemies.push({ x:e.x+10, y:e.y, type:'cardboard_head', hp:45*cardboardMult, maxHp:45*cardboardMult, speed:1.35, baseDmg:5*cardboardMult, dmg:5*cardboardMult, size:15, cd:0, color:'#b8793c', poison:{timer:0,dmg:0,tickCd:0}, slowTimer:0, weakenTimer:0, burnTimer:0, freezeTimer:0, burnDmg:0, speedBuffTimer:0, soak:0, shockTimer:0, shockSemiTimer:0, shockTick:0, shockSemiTick:0, shockDmg:0, shockSemiDmg:0, shockRate:0.3, semiShockRate:0.4, isGlobalArmored:true, breakIntoBasic:true, spawnBiome:camelSourceMap, skinSourceMapId:camelSourceMap, dropOriginMapId:camelSourceMap, lineageMapId:camelSourceMap, originBiomeId:camelSourceMap, fracturedOrigin:camelFractured, fractureMapId:camelFractured ? camelSourceMap : null, enemySkin:null, fracturedSkinType:null, resolvedFracturedSkinType:null, _skinTypeForEnemy:null });
                 }
                 enemiesKilled++;
                 runProgressStats.totalKills = Math.max(0, Number(runProgressStats.totalKills) || 0) + 1;
@@ -21024,9 +21037,11 @@ function updateAllies(dt) {
         allies = Array.isArray(allies) ? allies : [];
         let ripperSpeaker = allies.find(a => a && (a.ref === 'ripper_speaker' || (a.type === 'speaker' && a.ownerChar === 'ripper')));
         if (!ripperSpeaker) {
-            ripperSpeaker = { type: 'speaker', ref: 'ripper_speaker', ownerChar: 'ripper', dmg: Math.max(1, player.baseDmg * player.stats.dmgMult * 0.55), life: 999999, cd: 0.65, x: player.x, y: player.y };
+            ripperSpeaker = { type: 'speaker', isTurret: true, ref: 'ripper_speaker', ownerChar: 'ripper', dmg: Math.max(1, player.baseDmg * player.stats.dmgMult * 0.55), life: 999999, cd: 0.65, x: player.x, y: player.y };
             allies.push(ripperSpeaker);
         }
+        ripperSpeaker.isTurret = true;
+        if (!Number.isFinite(ripperSpeaker.x) || !Number.isFinite(ripperSpeaker.y)) { ripperSpeaker.x = player.x; ripperSpeaker.y = player.y; }
     }
     for(let i=allies.length-1; i>=0; i--) {
         let a = allies[i];
@@ -26972,6 +26987,7 @@ function draw() {
                 // apenas em uma escala menor para funcionar como aliado.
                 const boxScale = getSceneScale() * 0.72;
                 const boxHalf = 12 * boxScale;
+                if(drawMapElementSprite(ctx,getMapElementSpriteKey('speaker',{vx:1,vy:0}),a.x,a.y,boxHalf*3,{})) return;
                 ctx.save();
                 ctx.fillStyle = '#2f3542';
                 ctx.fillRect(a.x - boxHalf, a.y - boxHalf, boxHalf * 2, boxHalf * 2);
@@ -35337,6 +35353,11 @@ body > .overlay{left:0 !important;top:0 !important;right:auto !important;bottom:
     for(let i=0;i<70;i++){const xx=x+((i*197)%Math.max(1,w)),yy=y+((i*131)%Math.max(1,h));c.fillStyle=i%3?'rgba(255,255,255,.55)':'rgba(98,191,236,.35)';c.beginPath();c.ellipse(xx,yy,3+(i%7),1+(i%3),0,0,Math.PI*2);c.fill();}c.restore();
   };
   window.fdDrawSkyPreviewCanvas=function(c,w,h){
+    {window.fdDrawSkyFloor(c,0,0,w,h);c.fillStyle='rgba(255,255,255,.9)';
+    for(const [x,y,s] of [[.2,.3,1],[.72,.62,1.15],[.82,.18,.65]]){c.beginPath();
+      for(const [dx,dy,r] of [[-.16,.02,.09],[-.05,-.04,.13],[.08,-.01,.11],[.17,.03,.07]]){const px=w*x+dx*h*s*1.6,py=h*y+dy*h*s;c.moveTo(px,py);c.arc(px,py,r*h*s,0,7);}
+      c.fill();}
+    return;}
     if(!c)return;const g=c.createLinearGradient(0,0,w,h);g.addColorStop(0,'#55b8f1');g.addColorStop(.6,'#a5e0ff');g.addColorStop(1,'#effbff');c.fillStyle=g;c.fillRect(0,0,w,h);
     c.fillStyle='rgba(255,241,163,.92)';c.beginPath();c.arc(w*.79,h*.20,Math.min(w,h)*.10,0,Math.PI*2);c.fill();
     function puff(x,y,r){if(!skyCloudSprite.complete||!skyCloudSprite.naturalWidth)return;const ww=r*2.9,hh=ww*(skyCloudSprite.naturalHeight/skyCloudSprite.naturalWidth);c.drawImage(skyCloudSprite,x-ww/2,y-hh/2,ww,hh);}
@@ -42934,14 +42955,58 @@ window.fdUpdateChipCraftingCountdown=function(){
       if(fill)fill.style.width=pct+'%';
     }
   }
+  const RACE_BOSS_APPEARANCES=[
+    {mapId:0,skin:'boss'},{mapId:1,skin:'desert_boss'},{mapId:2,skin:'permafrost_boss'},
+    {mapId:3,skin:'cave_king_boss'},{mapId:4,skin:'forest_boss'},{mapId:5,skin:'swamp_king_boss'},
+    {mapId:6,skin:'metro_boss'},{mapId:7,skin:'magma_boss'},{mapId:8,skin:'bambuzal_boss'},
+    {mapId:9,skin:'disco_king_boss'},{mapId:10,skin:'swim_boss'},{mapId:13,skin:'cosmo_boss'},
+    {mapId:19,skin:'commander_boss'},{mapId:20,skin:'baby_boss'},{mapId:21,skin:'sky_boss'},
+    {mapId:22,skin:'beach_boss'},{mapId:23,skin:'hallo_boss'},{mapId:24,skin:'xmas_boss'}
+  ].filter(v=>safe(()=>!!getEnemySpritePath(v.skin),false));
+  function raceMapSkin(type,mapId){
+    let id=Number(mapId);if(!Number.isInteger(id))return null;
+    if(id===16)id=1;else if(id===17||id===18)id=2;else if(id===25)id=6;
+    const t=String(type||'').toLowerCase();
+    const aliases={basic:'basico',acucarado:'basico',cardboard:'cardboard_head',helmet:'motorcycle_helmet',prism:'prism_head',velocist:'velocista',dancer:'velocista',velocista_dancarino:'velocista',shooter:'atirador',giant:'gigante',tank:'tanque',healer:'curandeiro',elite_shooter:'elite',leader:'lider'};
+    const key=aliases[t]||t;
+    const maps={
+      14:{basico:'fall_basic',cardboard_head:'leaf_head',motorcycle_helmet:'pumpkin_head',prism_head:'log_head',kamikaze:'fall_fruits',truck:'leaf_truck'},
+      20:{basico:'kid_basic',cardboard_head:'fancy_cardboard',motorcycle_helmet:'teddy_head',prism_head:'cube_head',velocista:'kid_velocist',atirador:'kid_shooter',gigante:'kid_giant',curandeiro:'kid_healer',kamikaze:'kid_kamikaze',ballon:'fancy_baloon',tanque:'confette_tank',truck:'kid_truck',lider:'kid_leader',elite:'kid_elite_shooter',boss:'baby_boss'},
+      22:{basico:'beach_basic',cardboard_head:'beach_hat',motorcycle_helmet:'sandcastle_head',prism_head:'cooler_head',velocista:'beach_velocist',atirador:'beach_shooter',gigante:'beach_giant',boss:'beach_boss',tanque:'marine_boy_tank',curandeiro:'lifeguard',kamikaze:'beach_kamikaze',elite:'beach_elite_shooter',ballon:'sun_baloon',truck:'ice_cream_truck'},
+      23:{basico:'hallo_basic',cardboard_head:'witch_hat',motorcycle_helmet:'hallo_pumpkin',prism_head:'skull_heas',velocista:'ghost_velocist',atirador:'monster_shooter',gigante:'giantstein',boss:'hallo_boss',curandeiro:'scary_healer',kamikaze:'treat_kamikaze',elite:'hallo_elite_shooter',tanque:'pumpkin_tank',lider:'hallo_leader',ballon:'pumpkin_baloon',truck:'candy_truck'},
+      24:{basico:'xmas_basic',cardboard_head:'xmas_hat',motorcycle_helmet:'toy_head',prism_head:'sled_head',atirador:'xmas_shooter',velocista:'xmas_velocist',gigante:'xmas_giant',boss:'xmas_boss',curandeiro:'xmas_healer',kamikaze:'gift_kamikaze',ballon:'deer_baloon',tanque:'gift_tank',elite:'xmas_elite_shooter',lider:'xmas_leader',truck:'sled_truck',stone_golem:'xmas_tree'}
+    };
+    let skin=null;
+    if(maps[id])skin=maps[id][key]||null;
+    else if(id===15&&window.COLISEUM_SKINS)skin=window.COLISEUM_SKINS[key]||null;
+    else if(typeof window.getFracturedEnemySkinType==='function'){
+      skin=safe(()=>window.getFracturedEnemySkinType({type:key,fracturedOrigin:true,fractureMapId:id,skinSourceMapId:id,dropOriginMapId:id,spawnBiome:id,_skinTypeForEnemy:null,fracturedSkinType:null,resolvedFracturedSkinType:null}),null);
+    }
+    return skin&&getEnemySpritePath(skin)?skin:null;
+  }
+  window.fdGetOriginSkinForEnemy=raceMapSkin;
+  function raceBossAppearance(){
+    const run=window.fdBossRaceRun||{};
+    const available=RACE_BOSS_APPEARANCES.length?RACE_BOSS_APPEARANCES:[{mapId:0,skin:'boss'}];
+    const alternatives=available.filter(v=>v.mapId!==Number(run.lastBossMapId));
+    const pool=alternatives.length?alternatives:available;
+    const pick=pool[Math.floor(Math.random()*pool.length)];
+    run.lastBossMapId=pick.mapId;
+    return pick;
+  }
   function spawnRaceBoss(){
     if(!player||!Array.isArray(enemies))return null;
-    const kills=Math.max(0,Number(window.fdBossRaceRun?.kills)||0);
-    const hpScale=1+kills*.18,dmgScale=1+kills*.105;
+    const kills=Math.max(0,Math.min(200,Number(window.fdBossRaceRun?.kills)||0));
+    // Cada vitória aumenta mais o HP e o dano, acelerando a progressão em hordas longas.
+    const hpScale=Math.min(300,1+kills*.26+kills*kills*.006);
+    const dmgScale=Math.min(120,1+kills*.15+kills*kills*.0035);
+    const appearance=raceBossAppearance();
     const point=safe(()=>getSafeSpawnPoint(54,470,48),{x:Math.max(-1450,Math.min(1450,player.x+500)),y:Math.max(-1450,Math.min(1450,player.y+220))});
     const boss={x:point.x,y:point.y,type:'boss',isBoss:true,fdRaceBoss:true,fdRaceLevel:kills,
-      spawnWave:10,entryWave:10,hp:1350*hpScale,maxHp:1350*hpScale,speed:.82,size:50,
-      baseDmg:20*dmgScale,dmg:20*dmgScale,cd:-15,color:'#8b0000',
+      spawnWave:10,entryWave:10,hp:1350*hpScale,maxHp:1350*hpScale,speed:Math.min(1.28,.82+kills*.012),size:50,
+      baseDmg:20*dmgScale,dmg:20*dmgScale,cd:-15,color:'#8b0000',skinOverride:appearance.skin,
+      fdRaceBossMapId:appearance.mapId,lineageMapId:appearance.mapId,originBiomeId:appearance.mapId,
+      skinSourceMapId:appearance.mapId,dropOriginMapId:appearance.mapId,
       poison:{timer:0,dmg:0},slowTimer:0,weakenTimer:0,burnTimer:0,soak:0,
       spawnSkillUsed:false,fdDashCooldown:2.0,fdRaceSummonTimer:3.7};
     enemies.push(boss);
@@ -42957,14 +43022,22 @@ window.fdUpdateChipCraftingCountdown=function(){
     boss.fdRaceSummonTimer=Math.max(0,(Number(boss.fdRaceSummonTimer)||0)-dt);
     if(boss.fdRaceSummonTimer>0||enemies.length>34)return;
     const k=Math.max(0,Number(boss.fdRaceLevel)||0);
-    boss.fdRaceSummonTimer=Math.max(2.65,4.1-k*.08);
-    const roster=['basico','cardboard_head','motorcycle_helmet','prism_head','velocista','kamikaze'];
-    const count=k>=5&&Math.random()<.28?2:1;
+    boss.fdRaceSummonTimer=Math.max(1.85,4.1-k*.095);
+    const roster=['basico','cardboard_head','motorcycle_helmet','prism_head','velocista','atirador','gigante','curandeiro','kamikaze'];
+    const extraChance=Math.min(.72,.18+k*.045);
+    const count=(k>=3&&Math.random()<extraChance)?2:1;
+    const origin=Number.isInteger(boss.fdRaceBossMapId)?boss.fdRaceBossMapId:0;
     for(let i=0;i<count;i++){
       const type=roster[Math.floor(Math.random()*roster.length)],a=Math.random()*Math.PI*2,r=86+Math.random()*45;
       const point={x:Math.max(-1450,Math.min(1450,boss.x+Math.cos(a)*r)),y:Math.max(-1450,Math.min(1450,boss.y+Math.sin(a)*r))};
       const child=safe(()=>spawnEnemy(type,point),null);
-      if(child&&typeof inheritHypnosis==='function')safe(()=>inheritHypnosis(boss,child));
+      if(child){
+        if(typeof inheritHypnosis==='function')safe(()=>inheritHypnosis(boss,child));
+        const skin=raceMapSkin(type,origin);
+        child.lineageMapId=origin;child.originBiomeId=origin;child.skinSourceMapId=origin;child.dropOriginMapId=origin;
+        if(skin)child.skinOverride=skin;
+        if(origin===22)child.fdHolidayVariant='praia';else if(origin===24)child.fdHolidayVariant='natal';
+      }
     }
   }
   window.startBossRace=function(){
@@ -43667,22 +43740,8 @@ background-size:83px 101px,137px 149px,211px 187px;background-position:4px 0,49p
     const r=canvas.getBoundingClientRect(),w=Math.max(220,Math.floor(r.width||340)),h=Math.max(120,Math.floor(r.height||160));
     const dpr=Math.max(1,Math.min(2,window.devicePixelRatio||1)); canvas.width=Math.floor(w*dpr);canvas.height=Math.floor(h*dpr);
     const c=canvas.getContext('2d'); if(!c)return; c.setTransform(dpr,0,0,dpr,0,0);
-    drawLaFranceFloor(c,0,0,w,h);
-    // Mixed tree/late-autumn boundary.
-    const border=12;
-    for(let i=0;i<Math.ceil(w/28);i++){
-      const xx=i*28+8, col=i%2?'#a96a38':'#2e7549';
-      c.fillStyle=col;c.beginPath();c.arc(xx,border,8,0,Math.PI*2);c.fill();c.beginPath();c.arc(xx,h-border,8,0,Math.PI*2);c.fill();
-    }
-    for(let i=0;i<Math.ceil(h/28);i++){
-      const yy=i*28+8,col=i%2?'#a96a38':'#2e7549';
-      c.fillStyle=col;c.beginPath();c.arc(border,yy,8,0,Math.PI*2);c.fill();c.beginPath();c.arc(w-border,yy,8,0,Math.PI*2);c.fill();
-    }
-    // Iconic tower silhouette.
-    c.save();c.translate(w*.5,h*.62);c.fillStyle='#554a3e';c.strokeStyle='#443a32';c.lineWidth=5;
-    c.beginPath();c.moveTo(-31,0);c.lineTo(-19,-33);c.lineTo(-10,-57);c.lineTo(-4,-83);c.lineTo(0,-100);c.lineTo(4,-83);c.lineTo(10,-57);c.lineTo(19,-33);c.lineTo(31,0);c.closePath();c.fill();c.stroke();
-    c.lineWidth=2;c.beginPath();c.moveTo(-24,-18);c.lineTo(24,-18);c.moveTo(-16,-44);c.lineTo(16,-44);c.moveTo(-8,-69);c.lineTo(8,-69);c.moveTo(-20,-32);c.lineTo(20,-56);c.moveTo(20,-32);c.lineTo(-20,-56);c.stroke();c.restore();
-    for(let i=0;i<7;i++){const px=w*(.18+i*.1),py=h*(.22+(i%3)*.12);c.strokeStyle='#34383a';c.lineWidth=2;c.beginPath();c.moveTo(px-4,py);c.quadraticCurveTo(px,py-5,px+4,py);c.stroke();}
+    const wh=1150,k=h/wh,ww=w/k,x0=TOWER_X-ww/2,y0=TOWER_BASE_Y-1010;
+    c.save();c.scale(k,k);c.translate(-x0,-y0);drawLaFranceFloor(c,x0,y0,ww,wh);drawTowerBack(c);c.restore();
   }
 
   function drawLaFrancePigeons(c){
@@ -43732,6 +43791,13 @@ background-size:83px 101px,137px 149px,211px 187px;background-position:4px 0,49p
     // Middle observation deck.
     c.fillStyle='#62564b';c.strokeStyle='#3f3934';c.lineWidth=8;
     c.beginPath();c.moveTo(bx-116,by-400);c.lineTo(bx-130,by-420);c.lineTo(bx+130,by-420);c.lineTo(bx+116,by-400);c.closePath();c.fill();c.stroke();
+    // Iluminação dourada.
+    c.save();c.shadowColor='#ffcc55';c.shadowBlur=18;c.strokeStyle='rgba(255,205,95,.85)';c.lineWidth=5;
+    const edge=[[180,-5],[145,-185],[96,-405],[50,-620],[18,-790],[0,top-by]];
+    for(const s of [-1,1]){c.beginPath();edge.forEach((q,k)=>c[k?'lineTo':'moveTo'](bx+s*q[0],by+q[1]));c.stroke();}
+    c.beginPath();c.arc(bx,by-5,105,Math.PI,0);c.stroke();
+    c.fillStyle='#fff3b0';for(const [hw,y] of [[145,-185],[120,-412],[68,-630],[18,-790]])for(let x=-hw;x<=hw;x+=24){c.beginPath();c.arc(bx+x,by+y,4.5,0,7);c.fill();}
+    c.beginPath();c.arc(bx,top,11,0,7);c.fill();c.restore();
     // Upper deck.
     c.beginPath();c.moveTo(bx-62,by-620);c.lineTo(bx-77,by-638);c.lineTo(bx+77,by-638);c.lineTo(bx+62,by-620);c.closePath();c.fill();c.stroke();
     c.restore();
@@ -44564,6 +44630,18 @@ ${status}`);
     window.updateSandboxButtonUI=throttled;
     try{updateSandboxButtonUI=throttled;}catch(_){ }
   }
+  const specialChain=window.updateSpecialButtonUI;
+  if(typeof specialChain==='function'){
+    let specialAt=0;
+    const gated=function(force){
+      const now=performance.now();
+      if(!force&&isPlaying&&now-specialAt<100)return;
+      specialAt=now;
+      return specialChain.apply(this,arguments);
+    };
+    window.updateSpecialButtonUI=gated;
+    try{updateSpecialButtonUI=gated;}catch(_){ }
+  }
   console.info('FD: estabilidade do loop, captura de toque e atualização de HUD reforçadas.');
 })();
 </script>
@@ -44841,6 +44919,198 @@ ${status}`);
   window.fdLaFranceVisualCacheEnabled=!!window.fdDrawLaFranceFloor?.__fdCached;
   console.info('FD: piso de Natal e praça/Torre Eiffel com cache estático; renderização sazonal otimizada.');
 })();
+</script>
+
+<script id="fd-boss-hud-all-modes-sandbox-position-fix-20261229">
+(function FDAllModesBossHudAndSandboxPosition(){
+  'use strict';
+  if(window.__FD_ALL_MODES_BOSS_HUD_SANDBOX_POSITION_FIX)return;
+  window.__FD_ALL_MODES_BOSS_HUD_SANDBOX_POSITION_FIX=true;
+  const $=id=>document.getElementById(id);
+  const isRace=()=>!!(window.fdBossRacePending||window.fdBossRaceRun?.active);
+  const bossRoot=$('fd-boss-race-hud');
+  const bossPanel=$('fd-boss-race-boss');
+  const countdown=$('fd-boss-race-countdown');
+  const hpText=$('fd-boss-race-hp-text');
+  const hpFill=$('fd-boss-race-hp-fill');
+  const pause=$('btn-pause');
+  const sandbox=$('btn-sandbox');
+  function positionSandbox(){
+    if(!pause||!sandbox)return;
+    const r=pause.getBoundingClientRect();
+    if(!r.width||!r.height)return;
+    sandbox.style.setProperty('position','fixed','important');
+    sandbox.style.setProperty('left',Math.max(4,Math.min(window.innerWidth-72,r.left+(r.width-64)/2))+'px','important');
+    sandbox.style.setProperty('top',Math.max(4,Math.min(window.innerHeight-72,r.bottom+8))+'px','important');
+    sandbox.style.setProperty('right','auto','important');
+    sandbox.style.setProperty('bottom','auto','important');
+    sandbox.style.setProperty('z-index','26010','important');
+  }
+  function updateSandboxVisibility(){
+    if(!sandbox)return;
+    if(isRace()){
+      sandbox.classList.add('hidden');
+      sandbox.setAttribute('aria-hidden','true');
+    }else{
+      sandbox.removeAttribute('aria-hidden');
+      positionSandbox();
+    }
+  }
+  function showBoss(boss){
+    if(!bossRoot||!bossPanel)return;
+    const max=Math.max(1,Number(boss?.maxHp)||Number(boss?.hp)||1);
+    const hp=Math.max(0,Math.min(max,Number(boss?.hp)||0));
+    const pct=Math.max(0,Math.min(100,hp/max*100));
+    bossRoot.classList.remove('hidden');
+    bossPanel.classList.remove('hidden');
+    if(countdown)countdown.classList.add('hidden');
+    if(hpText)hpText.textContent=`${Math.ceil(hp).toLocaleString('pt-BR')} / ${Math.ceil(max).toLocaleString('pt-BR')} HP`;
+    if(hpFill)hpFill.style.width=pct+'%';
+  }
+  function updateOrdinaryBossHud(){
+    if(!bossRoot)return;
+    if(isRace())return; // A Corrida de Chefões mantém seu próprio contador e barra.
+    const active=!!(window.isPlaying??(typeof isPlaying!=='undefined'&&isPlaying));
+    const list=Array.isArray(window.enemies)?window.enemies:(typeof enemies!=='undefined'&&Array.isArray(enemies)?enemies:[]);
+    const boss=active?list.find(e=>e&&e.hp>0&&(e.isBoss===true||e.type==='boss'||e.type==='megaboss'||e.type==='colosso')):null;
+    if(boss)showBoss(boss);
+    else bossRoot.classList.add('hidden');
+  }
+  const originalUpdateSandbox=window.updateSandboxButtonUI||(typeof updateSandboxButtonUI==='function'?updateSandboxButtonUI:null);
+  function fixedSandboxUpdate(){
+    if(typeof originalUpdateSandbox==='function')originalUpdateSandbox.apply(this,arguments);
+    updateSandboxVisibility();
+  }
+  window.updateSandboxButtonUI=fixedSandboxUpdate;
+  try{updateSandboxButtonUI=fixedSandboxUpdate;}catch(_){}
+  const originalUpdate=window.update||(typeof update==='function'?update:null);
+  if(typeof originalUpdate==='function'){
+    const wrappedUpdate=function(){
+      const result=originalUpdate.apply(this,arguments);
+      updateSandboxVisibility();
+      updateOrdinaryBossHud();
+      return result;
+    };
+    window.update=wrappedUpdate;
+    try{update=wrappedUpdate;}catch(_){}
+  }
+  // Keep the Sandbox button directly beneath Pause after viewport/orientation changes.
+  window.addEventListener('resize',positionSandbox,{passive:true});
+  window.addEventListener('orientationchange',positionSandbox,{passive:true});
+  positionSandbox();
+  updateSandboxVisibility();
+})();
+</script>
+
+
+<script id="fd-enemy-spawn-lineage-inheritance-v2">
+(function FDEnemySpawnLineageInheritanceV2(){
+  'use strict';
+  if(window.__FD_ENEMY_SPAWN_LINEAGE_INHERITANCE_V2)return;
+  window.__FD_ENEMY_SPAWN_LINEAGE_INHERITANCE_V2=true;
+  const list=()=>Array.isArray(window.enemies)?window.enemies:(typeof enemies!=='undefined'&&Array.isArray(enemies)?enemies:[]);
+  const mapNumber=value=>{if(value===null||value===undefined||value==='')return null;const n=Number(value);return Number.isInteger(n)&&n>=0&&n<=25&&n!==11?n:null;};
+  const validMap=id=>mapNumber(id)!==null;
+  const genericSkins=new Set(['basic','basico','cardboard_head','motorcycle_helmet','prism_head','velocist','velocista','dancer','shooter','atirador','giant','gigante','tank','tanque','healer','curandeiro','elite_shooter','elite','leader','lider','kamikaze','ballon','truck']);
+  const parentTypes=new Set(['camel','lider','lider_elite','leader','elite_leader','police_car','panda_suit','gorilla','triton','obsidian_miner','kid_snake','ballon','balloon','deer_pilot','deer_pilot_xmas','helicopter','ice_statue','explorer','sarcophagus','cesar','roman_statue','stone_golem','concha','kraken','surfista','surfer','big_gift','xmas_tree','rocknrool','boss','megaboss','colosso','elite_master','lider_elite']);
+  const aliases={basic:'basico',acucarado:'basico',cardboard:'cardboard_head',helmet:'motorcycle_helmet',prism:'prism_head',velocist:'velocista',dancer:'velocista',shooter:'atirador',giant:'gigante',tank:'tanque',healer:'curandeiro',elite_shooter:'elite',leader:'lider'};
+  function normalizeType(t){t=String(t||'').toLowerCase();return aliases[t]||t;}
+  function mapSkin(type,mapId){
+    if(typeof window.fdGetOriginSkinForEnemy==='function')return window.fdGetOriginSkinForEnemy(type,mapId);
+    return null;
+  }
+  function sourceFromSkin(e){
+    const t=normalizeType(e?.type),skin=String(e?.skinOverride||e?.lineageSkinKey||e?.fracturedSkinType||e?.resolvedFracturedSkinType||'').toLowerCase();
+    if(!skin||genericSkins.has(skin))return null;
+    for(const id of [23,24,22,20,19,21,15,14,13,10,9,8,7,6,5,4,3,2,1,0]){
+      const expected=mapSkin(t,id);if(expected&&String(expected).toLowerCase()===skin)return id;
+    }
+    return null;
+  }
+  function originOf(parent){
+    if(!parent)return validMap(window.currentMap)?Number(window.currentMap):0;
+    if(parent.fdHolidayVariant==='natal')return 24;
+    if(parent.fdHolidayVariant==='praia')return 22;
+    const visual=sourceFromSkin(parent);if(validMap(visual))return visual;
+    // In the Fraturado, the early legacy drop marker can still be 0 before the
+    // first skin resolution. Resolve that source before trusting the old marker.
+    if(parent.fracturedOrigin||Number(parent.spawnBiome)===11){
+      try{const v=Number(window.fd1GetDropOriginMapId?.(parent,window.currentMap));if(validMap(v))return v;}catch(_){}
+    }
+    for(const key of ['lineageMapId','originBiomeId','skinSourceMapId','dropOriginMapId','fractureMapId','spawnBiome']){
+      const v=mapNumber(parent[key]);if(v!==null)return v;
+    }
+    try{const v=Number(window.fd1GetDropOriginMapId?.(parent,window.currentMap));if(validMap(v))return v;}catch(_){}
+    return validMap(window.currentMap)?Number(window.currentMap):0;
+  }
+  function stampChild(child,mapId,parent){
+    if(!child||typeof child!=='object'||!validMap(mapId))return;
+    child.lineageMapId=mapId;child.originBiomeId=mapId;child.skinSourceMapId=mapId;child.dropOriginMapId=mapId;
+    if(child.fracturedOrigin)child.fractureMapId=mapId;
+    child.fdLineageAutoSkin=true;
+    const expectedSkin=mapSkin(child.type,mapId);if(expectedSkin&&getEnemySpritePath(expectedSkin))child.lineageSkinKey=expectedSkin;
+    if(parent?.fdHolidayVariant==='natal')child.fdHolidayVariant='natal';
+    else if(parent?.fdHolidayVariant==='praia')child.fdHolidayVariant='praia';
+    // Preserve map mechanics: spawnBiome is deliberately not rewritten.
+  }
+  const priorEffective=window.getEffectiveEnemySpriteType||(typeof getEffectiveEnemySpriteType==='function'?getEffectiveEnemySpriteType:null);
+  if(typeof priorEffective==='function'&&!priorEffective.__fdOriginLineageVisualV2){
+    const effective=function(e){
+      if(e&&typeof e==='object'){
+        const mapId=[e.lineageMapId,e.originBiomeId,e.skinSourceMapId,e.dropOriginMapId,e.fractureMapId].map(mapNumber).find(v=>v!==null);
+        if(mapId!==undefined&&mapId!==null){
+          const current=String(e.skinOverride||'').toLowerCase();
+          const key=mapSkin(e.type,mapId);
+          if(key&&getEnemySpritePath(key)&&(e.fdLineageAutoSkin||!current||genericSkins.has(current)))return key;
+        }
+      }
+      return priorEffective.apply(this,arguments);
+    };
+    effective.__fdOriginLineageVisualV2=true;window.getEffectiveEnemySpriteType=effective;
+    try{getEffectiveEnemySpriteType=effective;}catch(_){}
+  }
+  const priorUpdate=window.updateEnemies||(typeof updateEnemies==='function'?updateEnemies:null);
+  if(typeof priorUpdate==='function'&&!priorUpdate.__fdSpawnLineageV2){
+    const wrapped=function(){
+      const before=list().slice(),beforeSet=new Set(before);
+      const parents=before.filter(e=>e&&parentTypes.has(String(e.type||'').toLowerCase()));
+      const out=priorUpdate.apply(this,arguments);
+      const after=list(),fresh=after.filter(e=>e&&!beforeSet.has(e));
+      if(fresh.length&&parents.length){
+        for(const child of fresh){
+          let nearest=null,best=360*360;
+          for(const parent of parents){
+            if(!parent||parent===child)continue;
+            const dx=(Number(child.x)||0)-(Number(parent.x)||0),dy=(Number(child.y)||0)-(Number(parent.y)||0),d=dx*dx+dy*dy;
+            if(d<best){best=d;nearest=parent;}
+          }
+          if(nearest)stampChild(child,originOf(nearest),nearest);
+        }
+      }
+      return out;
+    };
+    wrapped.__fdSpawnLineageV2=true;window.updateEnemies=wrapped;
+    try{updateEnemies=wrapped;}catch(_){}
+  }
+  console.info('FD: linhagem de origem aplicada aos inimigos gerados por outros inimigos.');
+})();
+</script>
+
+<script id="fd-perf-meter">
+(function(){let box,raf=0,last=0,since=0,t=[];
+const n=a=>Array.isArray(a)?a.length:0;
+function tick(now){raf=requestAnimationFrame(tick);if(last)t.push(now-last);last=now;
+ const match=typeof isPlaying!=='undefined'&&isPlaying;box.style.display=match?'block':'none';if(!match){t=[];return;}
+ if(now-since<500||!t.length)return;since=now;
+ const avg=t.reduce((a,b)=>a+b,0)/t.length,max=Math.max(...t),slow=t.filter(x=>x>33).length;t=[];
+ const mem=performance.memory?Math.round(performance.memory.usedJSHeapSize/1048576)+' MB':'n/d';
+ box.textContent=`FPS ${Math.round(1000/avg)}\nQuadro ${avg.toFixed(1)} ms (pior ${max.toFixed(0)})\nTravadas ${slow}\nInimigos ${n(typeof enemies!=='undefined'&&enemies)}\nProjéteis ${n(typeof projectiles!=='undefined'&&projectiles)}\nAliados ${n(typeof allies!=='undefined'&&allies)}\nMemória ${mem}`;}
+function label(on){const e=document.getElementById('fd-perf-state');if(e){e.textContent=on?'Ativado':'Desativado';e.style.color=on?'var(--btn-green, #2ecc71)':'var(--btn-red)';}}
+function set(on){label(on);if(!on){cancelAnimationFrame(raf);box?.remove();box=null;return;}if(box)return;
+ box=document.createElement('pre');box.style.cssText='display:none;position:fixed;left:6px;top:35%;z-index:2147483647;margin:0;padding:6px 8px;background:rgba(0,0,0,.72);color:#7CFF8A;font:11px monospace;pointer-events:none;border-radius:6px';
+ document.body.appendChild(box);last=0;t=[];raf=requestAnimationFrame(tick);}
+window.fdTogglePerf=function(){const on=!box;set(on);try{localStorage.setItem('fd_perf_meter',on?'1':'0');}catch(_){}};
+try{if(localStorage.getItem('fd_perf_meter')==='1')set(true);}catch(_){}})();
 </script>
 </body>
 </html>
